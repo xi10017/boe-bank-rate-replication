@@ -1,0 +1,453 @@
+#!/usr/bin/env python3
+"""
+Phase B robustness: seasonality, gold-parity FX pressure, probit, lighter rolling windows.
+
+  ./venv/bin/python src/chapter03/phase_b_robustness.py
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import statsmodels.api as sm
+from statsmodels.discrete.discrete_model import Logit, Probit
+
+_CH2 = Path(__file__).resolve().parent
+sys.path.insert(0, str(_CH2))
+sys.path.insert(0, str(_CH2.parent))
+
+from confs import (  # noqa: E402
+    rolling_window_end_month,
+    rolling_window_end_year,
+    rolling_window_start_month,
+    rolling_window_start_year,
+    rolling_window_step_years,
+    rolling_window_years,
+)
+from granger_causality_pipeline_refactored import (  # noqa: E402
+    AnalysisConfig,
+    GrangerCausalityAnalyzer,
+)
+from mlr_canonical import REPO, fit_mlr, load_prepared  # noqa: E402
+
+OUT = REPO / "results" / "chapter03_robustness"
+OUT.mkdir(parents=True, exist_ok=True)
+
+MAX_LAG_CANONICAL = 6
+HAC_LAGS = 6
+HEADLINE = ["Market_Rate_3Month_diff", "Exchange_Rate_USD_diff", "Imports_diff"]
+CORE_PREDICTORS = [
+    "Market_Rate_3Month_diff",
+    "Market_Rate_6Month_diff",
+    "Call_Money_Rate_diff",
+    "Exchange_Rate_USD_diff",
+    "Bank_Reserves_diff",
+    "Imports_diff",
+]
+
+PREDICTOR_LABEL = {
+    "Market_Rate_3Month_diff": "3-month market rate",
+    "Market_Rate_6Month_diff": "6-month market rate",
+    "Call_Money_Rate_diff": "Call money rate",
+    "Exchange_Rate_USD_diff": "USD/GBP exchange rate",
+    "Bank_Reserves_diff": "Bank reserves",
+    "Imports_diff": "Imports",
+    "Exports_diff": "Exports",
+    "Industrial_Production_diff": "Industrial production",
+    "Stock_Price_Index_diff": "Stock price index",
+    "Wholesale_Price_Index_diff": "Wholesale price index",
+}
+
+FX_MEASURE_LABEL = {
+    "delta_usd_per_gbp": r"$\Delta$\$/\pounds{} (monthly)",
+    "outside_gold_points_diff": "Outside gold points",
+    "abs_deviation_from_parity_diff": r"Abs.\ deviation from \$4.866/\pounds{}",
+}
+
+SPEC_LABEL = {
+    "baseline_p3_all10": r"Baseline ($p=3$, 10 predictors)",
+    "p2_all10": r"$p=2$, 10 predictors",
+    "p3_core6": r"$p=3$, 6 core predictors",
+    "p2_core6": r"$p=2$, 6 core predictors",
+}
+
+OUTCOME_LABEL = {
+    "rate_increase": "Rate increase",
+}
+
+# Mint parity in same units as NBER series ($/£); gold points ≈ ±1% (Bordo–MacDonald)
+MINT_PARITY_USD_PER_GBP = 4.866
+GOLD_POINT_PCT = 0.01
+
+
+def _hac(ols, maxlags=HAC_LAGS):
+    return ols.get_robustcov_results(cov_type="HAC", maxlags=maxlags)
+
+
+def _block_p(hac, var: str, max_lag: int, param_index=None) -> float:
+    idx = param_index if param_index is not None else hac.model.exog_names
+    lag_cols = [f"{var}_lag{k}" for k in range(1, max_lag + 1) if f"{var}_lag{k}" in idx]
+    if not lag_cols:
+        return np.nan
+    R = np.zeros((len(lag_cols), len(idx)))
+    for i, col in enumerate(lag_cols):
+        R[i, list(idx).index(col)] = 1.0
+    return float(np.asarray(hac.f_test(R).pvalue).flat[0])
+
+
+def build_parity_series(levels: pd.DataFrame) -> pd.DataFrame:
+    """Deviation from mint parity and gold-point pressure (levels → first difference)."""
+    fx = levels["Exchange_Rate_USD"].astype(float)
+    # NBER series is $/£ × 10 in this sample (median ≈ 42 → 4.2 $/£)
+    scale = 10.0 if fx.median() > 10 else 1.0
+    fx_usd = fx / scale
+    parity = MINT_PARITY_USD_PER_GBP
+    band = GOLD_POINT_PCT * parity
+    dev = fx_usd - parity
+    out = pd.DataFrame(
+        {
+            "FX_deviation_from_parity": dev,
+            "FX_abs_deviation": np.abs(dev),
+            "FX_outside_gold_points": np.maximum(np.abs(dev) - band, 0.0),
+        },
+        index=levels.index,
+    )
+    return out.diff().add_suffix("_diff")
+
+
+def b1_seasonality() -> pd.DataFrame:
+    reg, resp, resp_lags, all_lags, preds, ols_base, hac_base = fit_mlr(MAX_LAG_CANONICAL)
+
+    date_col = "Date" if "Date" in reg.columns else "date"
+    months = pd.to_datetime(reg[date_col]).dt.month
+    dummies = pd.get_dummies(months, prefix="m", drop_first=True).astype(float)
+    X = pd.concat([reg[resp_lags + all_lags].astype(float), dummies], axis=1)
+    X = sm.add_constant(X, has_constant="add")
+    y = reg[resp]
+    ols = sm.OLS(y, X).fit()
+    hac = _hac(ols)
+
+    rows = []
+    for spec, model, h in [("baseline_no_season", ols_base, hac_base), ("monthly_seasonality", ols, hac)]:
+        for var in HEADLINE:
+            rows.append(
+                {
+                    "specification": spec,
+                    "predictor": var,
+                    "block_p_hac": _block_p(h, var, MAX_LAG_CANONICAL),
+                    "adj_r2": float(model.rsquared_adj),
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def b2_parity_exchange() -> pd.DataFrame:
+    levels = pd.read_csv(REPO / "data" / "financial_panics_1870_1913.csv", parse_dates=["Date"])
+    parity_diff = build_parity_series(levels.set_index("Date"))
+
+    diff = pd.read_csv(REPO / "data" / "financial_panics_1870_1913_differenced.csv", parse_dates=["Date"])
+    merged = diff.merge(parity_diff.reset_index(), on="Date", how="left")
+
+    # Save augmented CSV for replication
+    merged.to_csv(REPO / "data" / "financial_panics_1870_1913_differenced_parity.csv", index=False)
+
+    config = AnalysisConfig.from_confs()
+    config.data_dir = str(REPO / "data") + "/"
+    config.file_name = "financial_panics_1870_1913_differenced_parity.csv"
+    analyzer = GrangerCausalityAnalyzer(config)
+
+    data, search_terms, resp_col = analyzer.load_and_prepare_data()
+    # Replace FX diff with parity-pressure diff in tests
+    parity_var = "FX_outside_gold_points_diff"
+    search_terms = [c for c in search_terms if c != "Exchange_Rate_USD_diff"]
+    if parity_var not in search_terms:
+        search_terms.append(parity_var)
+
+    filtered = analyzer.perform_data_diagnostics(data, search_terms)
+    df_proc, resp_lags, all_lags, _ = analyzer.prepare_merged_data(
+        data, filtered, resp_col, MAX_LAG_CANONICAL
+    )
+    reg = df_proc.dropna()
+    y = reg[resp_col]
+    X = sm.add_constant(reg[resp_lags + all_lags])
+    ols = sm.OLS(y, X).fit()
+    hac = _hac(ols)
+
+    _, _, _, _, _, ols_std, hac_std = fit_mlr(MAX_LAG_CANONICAL)
+
+    hac_abs = _hac(ols)
+    rows = []
+    for label, var, h in [
+        ("delta_usd_per_gbp", "Exchange_Rate_USD_diff", hac_std),
+        ("outside_gold_points_diff", parity_var, hac),
+        ("abs_deviation_from_parity_diff", "FX_abs_deviation_diff", hac_abs),
+    ]:
+        bp = _block_p(h, var, MAX_LAG_CANONICAL)
+        if not np.isnan(bp):
+            rows.append({"fx_measure": label, "block_p_hac": bp})
+    return pd.DataFrame(rows)
+
+
+def b4_probit_logit() -> pd.DataFrame:
+    reg, resp, resp_lags, all_lags, _, _, _ = fit_mlr(MAX_LAG_CANONICAL)
+    X = sm.add_constant(reg[resp_lags + all_lags])
+
+    rows = []
+    for outcome, label in [
+        (reg[resp] > 0, "rate_increase"),
+        (reg[resp] != 0, "any_change"),
+    ]:
+        y = outcome.astype(int)
+        try:
+            probit = Probit(y, X).fit(disp=0, maxiter=200)
+            logit = Logit(y, X).fit(disp=0, maxiter=200)
+            for var in HEADLINE:
+                lag_cols = [f"{var}_lag{k}" for k in range(1, MAX_LAG_CANONICAL + 1)]
+                idx = [probit.params.index.get_loc(c) for c in lag_cols if c in probit.params.index]
+                if idx:
+                    R = np.zeros((len(idx), len(probit.params)))
+                    for i, j in enumerate(idx):
+                        R[i, j] = 1.0
+                    rows.append(
+                        {
+                            "outcome": label,
+                            "predictor": var,
+                            "n": int(len(y)),
+                            "n_success": int(y.sum()),
+                            "probit_block_p": float(np.asarray(probit.f_test(R).pvalue).flat[0]),
+                            "logit_block_p": float(np.asarray(logit.f_test(R).pvalue).flat[0]),
+                        }
+                    )
+        except Exception as e:
+            rows.append({"outcome": label, "predictor": "_error_", "error": str(e)})
+    return pd.DataFrame(rows)
+
+
+def _window_masks(dates: pd.Series):
+    start = pd.Timestamp(year=rolling_window_start_year, month=rolling_window_start_month, day=1)
+    end = pd.Timestamp(year=rolling_window_end_year, month=rolling_window_end_month, day=1)
+    step = rolling_window_step_years
+    win_years = rolling_window_years
+    d = pd.to_datetime(dates)
+    cur = start
+    while cur + pd.DateOffset(years=win_years) <= end + pd.DateOffset(months=1):
+        w_end = cur + pd.DateOffset(years=win_years) - pd.DateOffset(months=1)
+        mask = (d >= cur) & (d <= w_end)
+        yield cur.year, w_end.year, mask
+        cur += pd.DateOffset(years=step)
+
+
+def b3_rolling_lighter() -> pd.DataFrame:
+    config = AnalysisConfig.from_confs()
+    config.data_dir = str(REPO / "data") + "/"
+    analyzer = GrangerCausalityAnalyzer(config)
+    data, all_terms, resp_col = analyzer.load_and_prepare_data()
+    data["Date"] = pd.to_datetime(data["Date"])
+
+    specs = [
+        ("baseline_p3_all10", 3, all_terms),
+        ("p2_all10", 2, all_terms),
+        ("p3_core6", 3, [t for t in CORE_PREDICTORS if t in all_terms]),
+        ("p2_core6", 2, [t for t in CORE_PREDICTORS if t in all_terms]),
+    ]
+
+    summary = {s[0]: {"windows": 0, "sig_3m": 0} for s in specs}
+    target = "Market_Rate_3Month_diff"
+
+    for spec_name, max_lag, terms in specs:
+        filtered = analyzer.perform_data_diagnostics(data, terms)
+        for _y0, _y1, mask in _window_masks(data["Date"]):
+            sub = data.loc[mask].copy()
+            if len(sub) < 48:
+                continue
+            df_proc, resp_lags, all_lags, _ = analyzer.prepare_merged_data(
+                sub, filtered, resp_col, max_lag
+            )
+            if df_proc is None:
+                continue
+            reg = df_proc.dropna()
+            if len(reg) < 36:
+                continue
+            y = reg[resp_col]
+            X = sm.add_constant(reg[resp_lags + all_lags])
+            if len(y) <= X.shape[1] + 5:
+                continue
+            try:
+                ols = sm.OLS(y, X).fit()
+            except Exception:
+                continue
+            pvals = []
+            for k in range(1, max_lag + 1):
+                col = f"{target}_lag{k}"
+                if col in ols.pvalues.index:
+                    pvals.append(float(ols.pvalues[col]))
+            if not pvals:
+                continue
+            summary[spec_name]["windows"] += 1
+            if min(pvals) < 0.05:
+                summary[spec_name]["sig_3m"] += 1
+
+    rows = []
+    for name, d in summary.items():
+        w = d["windows"]
+        s = d["sig_3m"]
+        rows.append(
+            {
+                "specification": name,
+                "windows_tested": w,
+                "sig_3m_count": s,
+                "sig_3m_pct": round(100 * s / w, 1) if w else np.nan,
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def _tex_cell(v) -> str:
+    if pd.isna(v):
+        return "---"
+    s = str(v)
+    return (
+        PREDICTOR_LABEL.get(s)
+        or FX_MEASURE_LABEL.get(s)
+        or SPEC_LABEL.get(s)
+        or OUTCOME_LABEL.get(s)
+        or s.replace("_", " ")
+    )
+
+
+def latex_table(
+    df: pd.DataFrame,
+    caption: str,
+    label: str,
+    col_format: str,
+    col_labels: list[str] | None = None,
+) -> str:
+    cols = list(df.columns)
+    headers = col_labels if col_labels else [_tex_cell(c) for c in cols]
+    lines = [
+        r"\begin{table}[H]",
+        r"\centering",
+        r"\small",
+        f"\\caption{{{caption}}}",
+        f"\\label{{{label}}}",
+        f"\\begin{{tabular}}{{{col_format}}}",
+        r"\toprule",
+        " & ".join(headers) + r" \\",
+        r"\midrule",
+    ]
+    for _, row in df.iterrows():
+        cells = []
+        for c in cols:
+            v = row[c]
+            if isinstance(v, float):
+                if c in ("sig_3m_pct",):
+                    cells.append(f"{v:.1f}")
+                elif abs(v) >= 0.0001 or v == 0:
+                    cells.append(f"{v:.4f}")
+                else:
+                    cells.append(f"{v:.2e}")
+            else:
+                cells.append(_tex_cell(v))
+        lines.append(" & ".join(cells) + r" \\")
+    lines.extend([r"\bottomrule", r"\end{tabular}", r"\end{table}"])
+    return "\n".join(lines)
+
+
+def main() -> None:
+    s1 = b1_seasonality()
+    s1.to_csv(OUT / "seasonality_comparison.csv", index=False)
+
+    s2 = b2_parity_exchange()
+    s2.to_csv(OUT / "parity_fx_comparison.csv", index=False)
+
+    s4 = b4_probit_logit()
+    s4.to_csv(OUT / "probit_logit_blocks.csv", index=False)
+
+    s3 = b3_rolling_lighter()
+    s3.to_csv(OUT / "rolling_lighter_comparison.csv", index=False)
+
+    # LaTeX tables
+    s1_show = s1[s1["predictor"] != "_model_"].pivot(
+        index="predictor", columns="specification", values="block_p_hac"
+    ).round(4)
+    s1_show.to_csv(OUT / "seasonality_pivot.csv")
+    s1_tex = s1_show.reset_index().rename(columns={"predictor": "Predictor"})
+    s1_tex["Predictor"] = s1_tex["Predictor"].map(
+        lambda x: PREDICTOR_LABEL.get(x, _tex_cell(x))
+    )
+    (OUT / "table_seasonality.tex").write_text(
+        latex_table(
+            s1_tex,
+            "HAC block $p$-values: canonical MLR with and without monthly seasonal dummies ($p=6$)",
+            "tab:seasonality",
+            "lrr",
+            col_labels=["Predictor", "No season", "With season"],
+        )
+    )
+
+    s2_tex = s2.copy()
+    s2_tex["fx_measure"] = s2_tex["fx_measure"].map(
+        lambda x: FX_MEASURE_LABEL.get(x, _tex_cell(x))
+    )
+    (OUT / "table_parity_fx.tex").write_text(
+        latex_table(
+            s2_tex,
+            "HAC block $p$-values for exchange-rate measures ($p=6$, full predictor set)",
+            "tab:parity_fx",
+            "lr",
+            col_labels=["FX measure", "Block $p$ (HAC)"],
+        )
+    )
+
+    prob = s4[s4["predictor"] != "_error_"][["outcome", "predictor", "probit_block_p", "logit_block_p"]].copy()
+    prob["outcome"] = prob["outcome"].map(lambda x: OUTCOME_LABEL.get(x, _tex_cell(x)))
+    prob["predictor"] = prob["predictor"].map(lambda x: PREDICTOR_LABEL.get(x, _tex_cell(x)))
+    (OUT / "table_probit.tex").write_text(
+        latex_table(
+            prob,
+            "Probit and logit: joint significance of six lags ($\\mathbb{P}(\\Delta\\text{Bank Rate}>0)$)",
+            "tab:probit",
+            "llrr",
+            col_labels=["Outcome", "Predictor", "Probit $p$", "Logit $p$"],
+        )
+    )
+
+    s3_tex = s3.copy()
+    s3_tex["specification"] = s3_tex["specification"].map(
+        lambda x: SPEC_LABEL.get(x, _tex_cell(x))
+    )
+    (OUT / "table_rolling_lighter.tex").write_text(
+        latex_table(
+            s3_tex,
+            "Rolling windows: \\% with uncorrected significance for $\\Delta$(3m rate)",
+            "tab:rolling_lighter",
+            "lrrr",
+            col_labels=["Specification", "Windows", "Sig.\\ count", "\\% sig."],
+        )
+    )
+
+    meta = {
+        "seasonality": s1.to_dict(orient="records"),
+        "parity_fx": s2.to_dict(orient="records"),
+        "probit": s4.to_dict(orient="records"),
+        "rolling": s3.to_dict(orient="records"),
+    }
+    (OUT / "phase_b_summary.json").write_text(json.dumps(meta, indent=2))
+
+    print("B1 seasonality (3m block p HAC):")
+    print(s1_show)
+    print("\nB2 parity FX blocks:")
+    print(s2)
+    print("\nB4 probit/logit:")
+    print(s4)
+    print("\nB3 rolling:")
+    print(s3)
+    print(f"\nWrote {OUT}")
+
+
+if __name__ == "__main__":
+    main()
