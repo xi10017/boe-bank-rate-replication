@@ -195,17 +195,19 @@ def create_composite_heatmap_all_pvalues(data_dict, output_file):
                                      facecolor=color_matrix[i, j], 
                                      edgecolor='gray', linewidth=0.5)
             ax.add_patch(rect)
-            # Add text annotation - always black for consistency
+            # Add text annotation - enlarged for manuscript readability
             pval = plot_data.iloc[i, j]
             if not np.isnan(pval) and pval < 1.0:  # Only show p-values that aren't placeholder 1.0
                 ax.text(j, i, f'{pval:.4f}', ha='center', va='center', 
-                       fontsize=11, color='black', weight='bold')
+                       fontsize=14, color='black', weight='bold')
     
     # Set ticks and labels
     ax.set_xticks(range(6))
     ax.set_xticklabels([f'Lag {i+1}' for i in range(6)])
     ax.set_yticks(range(len(all_expected_vars)))
     ax.set_yticklabels([v.replace('_diff', '') for v in all_expected_vars])
+    ax.tick_params(axis='x', labelsize=13)
+    ax.tick_params(axis='y', labelsize=13)
     ax.set_xlim(-0.5, 5.5)
     ax.set_ylim(len(all_expected_vars)-0.5, -0.5)
     

@@ -66,7 +66,10 @@ FX_MEASURE_LABEL = {
     "delta_usd_per_gbp": r"$\Delta$\$/\pounds{} (monthly)",
     "outside_gold_points_diff": "Outside gold points",
     "abs_deviation_from_parity_diff": r"Abs.\ deviation from \$4.866/\pounds{}",
+    "london_ny_3m_spread_diff": r"$\Delta$(London 3m $-$ NY call)",
 }
+
+NBER_M13001 = REPO / "data" / "nber_m13001_us_call_money.csv"
 
 SPEC_LABEL = {
     "baseline_p3_all10": r"Baseline ($p=3$, 10 predictors)",
@@ -241,6 +244,85 @@ def _window_masks(dates: pd.Series):
         cur += pd.DateOffset(years=step)
 
 
+def _load_us_call_money() -> pd.DataFrame:
+    """NBER Macrohistory m13001 — NY call money rate (%), monthly."""
+    if not NBER_M13001.exists():
+        import urllib.request
+
+        raw = urllib.request.urlopen(
+            "https://data.nber.org/databases/macrohistory/rectdata/13/m13001.dat",
+            timeout=60,
+        ).read().decode()
+        rows = []
+        for line in raw.strip().splitlines():
+            parts = line.split()
+            if len(parts) < 3:
+                continue
+            rate_s = parts[2]
+            if rate_s in (".", "NA", "nan"):
+                continue
+            rows.append(
+                {
+                    "Date": pd.Timestamp(int(parts[0]), int(parts[1]), 1),
+                    "US_Call_Money_Rate": float(rate_s),
+                }
+            )
+        pd.DataFrame(rows).to_csv(NBER_M13001, index=False)
+    return pd.read_csv(NBER_M13001, parse_dates=["Date"])
+
+
+def b5_interest_differential() -> pd.DataFrame:
+    """London 3m bill rate minus US call money (levels), then first-difference."""
+    levels = pd.read_csv(REPO / "data" / "financial_panics_1870_1913.csv", parse_dates=["Date"])
+    us = _load_us_call_money()
+    levels = levels.merge(us, on="Date", how="inner")
+    levels["Interest_Differential_3m"] = (
+        levels["Market_Rate_3Month"] - levels["US_Call_Money_Rate"]
+    )
+
+    diff = pd.read_csv(
+        REPO / "data" / "financial_panics_1870_1913_differenced.csv", parse_dates=["Date"]
+    )
+    spread = levels[["Date", "Interest_Differential_3m"]].copy()
+    spread["Interest_Differential_3m_diff"] = spread["Interest_Differential_3m"].diff()
+    merged = diff.merge(spread[["Date", "Interest_Differential_3m_diff"]], on="Date", how="left")
+    out_path = REPO / "data" / "financial_panics_1870_1913_differenced_intdiff.csv"
+    merged.to_csv(out_path, index=False)
+
+    int_var = "Interest_Differential_3m_diff"
+
+    config = AnalysisConfig.from_confs()
+    config.data_dir = str(REPO / "data") + "/"
+    config.file_name = "financial_panics_1870_1913_differenced_intdiff.csv"
+    analyzer = GrangerCausalityAnalyzer(config)
+    data, search_terms, resp_col = analyzer.load_and_prepare_data()
+    search_terms = [c for c in search_terms if c != "Exchange_Rate_USD_diff"]
+    if int_var not in search_terms:
+        search_terms.append(int_var)
+
+    filtered = analyzer.perform_data_diagnostics(data, search_terms)
+    df_proc, resp_lags, all_lags, _ = analyzer.prepare_merged_data(
+        data, filtered, resp_col, MAX_LAG_CANONICAL
+    )
+    reg = df_proc.dropna()
+    y = reg[resp_col]
+    X = sm.add_constant(reg[resp_lags + all_lags])
+    ols = sm.OLS(y, X).fit()
+    hac_int = _hac(ols)
+
+    _, _, _, _, _, _, hac_std = fit_mlr(MAX_LAG_CANONICAL)
+
+    rows = []
+    for label, var, h in [
+        ("delta_usd_per_gbp", "Exchange_Rate_USD_diff", hac_std),
+        ("london_ny_3m_spread_diff", int_var, hac_int),
+    ]:
+        bp = _block_p(h, var, MAX_LAG_CANONICAL)
+        if not np.isnan(bp):
+            rows.append({"fx_measure": label, "block_p_hac": bp})
+    return pd.DataFrame(rows)
+
+
 def b3_rolling_lighter() -> pd.DataFrame:
     config = AnalysisConfig.from_confs()
     config.data_dir = str(REPO / "data") + "/"
@@ -364,6 +446,9 @@ def main() -> None:
     s2 = b2_parity_exchange()
     s2.to_csv(OUT / "parity_fx_comparison.csv", index=False)
 
+    s5 = b5_interest_differential()
+    s5.to_csv(OUT / "interest_differential_comparison.csv", index=False)
+
     s4 = b4_probit_logit()
     s4.to_csv(OUT / "probit_logit_blocks.csv", index=False)
 
@@ -400,6 +485,20 @@ def main() -> None:
             "tab:parity_fx",
             "lr",
             col_labels=["FX measure", "Block $p$ (HAC)"],
+        )
+    )
+
+    s5_tex = s5.copy()
+    s5_tex["fx_measure"] = s5_tex["fx_measure"].map(
+        lambda x: FX_MEASURE_LABEL.get(x, _tex_cell(x))
+    )
+    (OUT / "table_interest_differential.tex").write_text(
+        latex_table(
+            s5_tex,
+            "HAC block $p$-values: $\\Delta\\$/\\pounds{}$ vs.\\ London--NY 3m spread ($p=6$)",
+            "tab:intdiff",
+            "lr",
+            col_labels=["External measure", "Block $p$ (HAC)"],
         )
     )
 

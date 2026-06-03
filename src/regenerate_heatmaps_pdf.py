@@ -1,6 +1,8 @@
 """
 Regenerate rolling window heatmaps (PDF + PNG) from existing CSV matrices.
-Layout: predictor variables on x-axis, time windows on y-axis.
+
+Output: results/.../matrices/pvalue_heatmap_{raw,fdr,bonferroni}.pdf|.png
+Layout: time windows on y-axis, predictors on x-axis (no transpose).
 """
 
 import sys
@@ -21,7 +23,7 @@ from pvalue_heatmap_plot import save_pvalue_heatmap
 
 
 def main() -> None:
-    print("Regenerating rolling window heatmaps (variables × windows layout)...")
+    print("Regenerating rolling window heatmaps (windows × predictors)...")
     matrix_dir = (
         Path(result_dir)
         / granger_causality_prefix

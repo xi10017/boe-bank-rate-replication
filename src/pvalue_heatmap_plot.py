@@ -30,8 +30,8 @@ def save_pvalue_heatmap(
     title_fontsize: float = 15,
 ) -> None:
     """
-  Plot heatmap with predictor variables on the x-axis and time windows on the y-axis.
-  CSV matrices are stored windows × variables; no transpose needed.
+    Heatmap with predictor variables on the x-axis and time windows on the y-axis.
+    CSV matrices are stored windows × variables; no transpose.
     """
     plot_df = prepare_pvalue_matrix(matrix_df)
     n_windows, n_vars = plot_df.shape
@@ -109,7 +109,21 @@ def save_pvalue_heatmap(
     plt.tight_layout()
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(output_path, format="pdf", bbox_inches="tight", facecolor="white", edgecolor="none", dpi=300)
+    fig.savefig(
+        output_path,
+        format="pdf",
+        bbox_inches="tight",
+        facecolor="white",
+        edgecolor="none",
+        dpi=300,
+    )
     png_path = output_path.with_suffix(".png")
-    fig.savefig(png_path, format="png", bbox_inches="tight", facecolor="white", edgecolor="none", dpi=300)
+    fig.savefig(
+        png_path,
+        format="png",
+        bbox_inches="tight",
+        facecolor="white",
+        edgecolor="none",
+        dpi=300,
+    )
     plt.close(fig)

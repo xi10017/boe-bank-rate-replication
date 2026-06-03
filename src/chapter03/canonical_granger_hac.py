@@ -37,8 +37,15 @@ HEADLINE = [
 
 LABELS = {
     "Market_Rate_3Month_diff": "3-month market rate",
+    "Market_Rate_6Month_diff": "6-month market rate",
+    "Call_Money_Rate_diff": "Call money rate",
     "Exchange_Rate_USD_diff": "USD/GBP exchange rate",
+    "Bank_Reserves_diff": "Bank reserves",
     "Imports_diff": "Imports",
+    "Exports_diff": "Exports",
+    "Industrial_Production_diff": "Industrial production",
+    "Stock_Price_Index_diff": "Stock price index",
+    "Wholesale_Price_Index_diff": "Wholesale price index",
 }
 
 
@@ -139,6 +146,34 @@ def latex_headline_table(coef_df: pd.DataFrame, blocks: pd.DataFrame) -> str:
                 f"{row.coef:.4f} & {row.se_hac:.4f} & {row.p_hac:.4f}{stars(row.p_hac)} & {bp_cell} \\\\"
             )
         lines.append(r"\addlinespace")
+    lines.extend(
+        [
+            r"\bottomrule",
+            r"\multicolumn{6}{l}{\footnotesize Stars on $p$ (HAC) per lag: $^{***}p<0.01$, $^{**}p<0.05$, $^{*}p<0.10$. Block $p$ tests all six lags jointly.} \\",
+            r"\end{tabular}",
+            r"\end{table}",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def latex_all_blocks_table(blocks: pd.DataFrame) -> str:
+    sub = blocks.sort_values("p_hac").copy()
+    lines = [
+        r"\begin{table}[H]",
+        r"\centering",
+        r"\small",
+        r"\caption{HAC block Granger tests on all ten predictors ($p=6$, canonical MLR)}",
+        r"\label{tab:ch2_all_blocks}",
+        r"\begin{tabular}{lr}",
+        r"\toprule",
+        r"Predictor & Block $p$ (HAC) \\",
+        r"\midrule",
+    ]
+    for _, r in sub.iterrows():
+        lab = r.get("label", LABELS.get(r["variable"], r["variable"]))
+        sig = "Yes" if r["p_hac"] < 0.05 else "No"
+        lines.append(f"{lab} & {r['p_hac']:.4f} ({sig}) \\\\")
     lines.extend([r"\bottomrule", r"\end{tabular}", r"\end{table}"])
     return "\n".join(lines)
 
@@ -153,8 +188,15 @@ def main() -> None:
     coef_head.to_csv(OUT_DIR / "canonical_coefficients_headline_hac.csv", index=False)
 
     response_lags = [c for c in ols.params.index if c.startswith(response_column) and "_lag" in c]
-    blocks = pd.DataFrame([block_granger(ols, hac, v, response_lags) for v in HEADLINE])
-    blocks.to_csv(OUT_DIR / "canonical_block_granger_hac.csv", index=False)
+    blocks_headline = pd.DataFrame(
+        [block_granger(ols, hac, v, response_lags) for v in HEADLINE]
+    )
+    blocks_headline.to_csv(OUT_DIR / "canonical_block_granger_hac.csv", index=False)
+
+    blocks_all = pd.DataFrame(
+        [block_granger(ols, hac, v, response_lags) for v in predictors]
+    )
+    blocks_all.to_csv(OUT_DIR / "canonical_block_granger_all_hac.csv", index=False)
 
     meta = {
         "response": response_column,
@@ -169,8 +211,9 @@ def main() -> None:
         json.dump(meta, f, indent=2)
 
     (OUT_DIR / "table_canonical_hac.tex").write_text(
-        latex_headline_table(coef_head, blocks)
+        latex_headline_table(coef_head, blocks_headline)
     )
+    (OUT_DIR / "table_all_blocks_hac.tex").write_text(latex_all_blocks_table(blocks_all))
 
     print("=" * 60)
     print("A1 — Canonical Granger MLR (max lag 6)")
@@ -178,8 +221,10 @@ def main() -> None:
     print(f"N = {meta['n_obs']}, R² = {meta['r_squared']:.4f}, adj. R² = {meta['adj_r_squared']:.4f}")
     print(f"HAC: Newey–West, maxlags = {HAC_LAGS}")
     print()
-    print("Block Granger tests (all 6 lags jointly), HAC:")
-    print(blocks.to_string(index=False))
+    print("Block Granger tests (headline), HAC:")
+    print(blocks_headline.to_string(index=False))
+    print("\nBlock Granger tests (all predictors), HAC:")
+    print(blocks_all.to_string(index=False))
     print()
     print("Headline coefficients (HAC):")
     for var in HEADLINE:
