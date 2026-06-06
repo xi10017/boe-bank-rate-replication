@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Phase C3–C4: VECM, Toda–Yamamoto Granger on levels, MLR vs VAR comparison.
+Phase C3–C4: VECM (external I(1) block), Toda–Yamamoto (policy block), MLR vs VAR.
 
   ./venv/bin/python src/chapter03/phase_c_vecm_ty.py
 """
@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from statsmodels.tsa.api import VAR
-from statsmodels.tsa.vector_ar.vecm import VECM, coint_johansen
+from statsmodels.tsa.vector_ar.vecm import VECM
 
 _CH2 = Path(__file__).resolve().parent
 sys.path.insert(0, str(_CH2))
@@ -22,13 +22,15 @@ sys.path.insert(0, str(_CH2.parent))
 
 from mlr_canonical import REPO, fit_mlr  # noqa: E402
 from var_cointegration_analysis import (  # noqa: E402
+    POLICY_VARS,
     VAR_LABELS,
-    VAR_VARS,
+    VECM_VARS,
     granger_blocks,
-    johansen_test,
     load_diff,
-    load_levels,
+    load_policy_levels,
+    load_vecm_levels,
     select_var_lag,
+    trace_johansen_rank,
 )
 
 OUT = REPO / "results" / "chapter03_var"
@@ -42,20 +44,14 @@ HEADLINE_MLR = [
 
 K_AR_DIFF = 4
 DMAX_TY = 1
+VECM_CAUSED = "BoE_Reserve_Notes_Coin"
 
 
-def johansen_rank(levels: pd.DataFrame) -> int:
-    joh = johansen_test(levels, det_order=0, k_ar_diff=K_AR_DIFF)
-    fail = joh.loc[~joh["reject_rank_at_5pct"], "rank_r"]
-    return int(fail.iloc[0]) if len(fail) else len(VAR_VARS) - 1
-
-
-def vecm_granger_table(levels: pd.DataFrame, coint_rank: int) -> pd.DataFrame:
+def vecm_granger_table(levels: pd.DataFrame, coint_rank: int, caused: str = VECM_CAUSED) -> pd.DataFrame:
     model = VECM(levels, k_ar_diff=K_AR_DIFF, coint_rank=coint_rank, deterministic="ci")
     res = model.fit()
     rows = []
-    caused = "Bank_Rate"
-    for cause in VAR_VARS:
+    for cause in VECM_VARS:
         if cause == caused:
             continue
         test = res.test_granger_causality(caused=caused, causing=cause)
@@ -73,7 +69,6 @@ def vecm_granger_table(levels: pd.DataFrame, coint_rank: int) -> pd.DataFrame:
 
 
 def ty_block_p(levels: pd.DataFrame, caused: str, causing: str, p: int, dmax: int = DMAX_TY) -> float:
-    """Toda–Yamamoto: VAR in levels with p+dmax lags; Wald on lags 1..p of `causing` in `caused` equation."""
     from scipy import stats
 
     var_res = VAR(levels).fit(p + dmax)
@@ -91,7 +86,7 @@ def ty_block_p(levels: pd.DataFrame, caused: str, causing: str, p: int, dmax: in
 
 def ty_granger_table(levels: pd.DataFrame, p: int) -> pd.DataFrame:
     rows = []
-    for cause in VAR_VARS:
+    for cause in POLICY_VARS:
         if cause == "Bank_Rate":
             continue
         pval = ty_block_p(levels, "Bank_Rate", cause, p)
@@ -109,7 +104,6 @@ def ty_granger_table(levels: pd.DataFrame, p: int) -> pd.DataFrame:
 
 
 def comparison_mlr_var() -> pd.DataFrame:
-    # MLR HAC blocks (canonical p=6)
     mlr = pd.read_csv(REPO / "results" / "chapter03_diagnostics" / "canonical_block_granger_hac.csv")
     var = pd.read_csv(OUT / "granger_var_blocks.csv")
 
@@ -139,77 +133,140 @@ def _tex_escape(s: str) -> str:
     return s.replace("_", r"\_")
 
 
-def latex_table(df: pd.DataFrame, caption: str, label: str, col_format: str, headers: list[str]) -> str:
+def vecm_latex_table(df: pd.DataFrame, vecm_rank: int) -> str:
+    caused_label = VAR_LABELS.get(VECM_CAUSED, VECM_CAUSED)
+    lines = [
+        r"\begin{table}[H]",
+        r"\centering",
+        r"\small",
+        r"\begin{threeparttable}",
+        f"\\caption{{VECM Granger causality (external block, $r={vecm_rank}$): forecasting {caused_label}}}",
+        r"\label{tab:vecm_granger}",
+        r"\begin{tabular}{lrr}",
+        r"\toprule",
+        r"Cause & Stat. & $p$-value \\",
+        r"\midrule",
+    ]
+    from table_fmt import SIG_NOTE, fmt_p_bold  # noqa: E402
+
+    for _, row in df.iterrows():
+        lines.append(
+            f"{row['causing']} & {row['test_stat']:.4f} & {fmt_p_bold(row['p_value'])} \\\\"
+        )
+    note = (
+        "Four-variable I(1) system: USD/GBP, imports, exports, and BoE reserve stock in levels. "
+        f"Johansen trace selects $r={vecm_rank}$ (Table~\\ref{{tab:ch2_johansen}}). "
+        + SIG_NOTE
+    )
+    lines.extend(
+        [
+            r"\bottomrule",
+            r"\end{tabular}",
+            r"\begin{tablenotes}[flushleft]",
+            r"\footnotesize",
+            f"\\item {note}",
+            r"\end{tablenotes}",
+            r"\end{threeparttable}",
+            r"\end{table}",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def latex_table(
+    df: pd.DataFrame,
+    caption: str,
+    label: str,
+    col_format: str,
+    headers: list[str],
+    *,
+    p_cols: frozenset[str] | None = None,
+    sig_note: bool = False,
+) -> str:
+    from table_fmt import SIG_NOTE, fmt_p_bold  # noqa: E402
+
+    p_cols = p_cols or frozenset()
     cols = list(df.columns)
     lines = [
         r"\begin{table}[H]",
         r"\centering",
         r"\small",
-        f"\\caption{{{caption}}}",
-        f"\\label{{{label}}}",
-        f"\\begin{{tabular}}{{{col_format}}}",
-        r"\toprule",
-        " & ".join(headers) + r" \\",
-        r"\midrule",
     ]
+    if sig_note:
+        lines.append(r"\begin{threeparttable}")
+    lines.extend(
+        [
+            f"\\caption{{{caption}}}",
+            f"\\label{{{label}}}",
+            f"\\begin{{tabular}}{{{col_format}}}",
+            r"\toprule",
+            " & ".join(headers) + r" \\",
+            r"\midrule",
+        ]
+    )
     for _, row in df.iterrows():
         cells = []
         for c in cols:
             v = row[c]
             if isinstance(v, float):
-                cells.append(f"{v:.4f}" if abs(v) >= 1e-4 or v == 0 else f"{v:.2e}")
+                if c in p_cols:
+                    cells.append(fmt_p_bold(v))
+                else:
+                    cells.append(f"{v:.4f}" if abs(v) >= 1e-4 or v == 0 else f"{v:.2e}")
             elif isinstance(v, bool):
                 cells.append("Yes" if v else "No")
             else:
                 cells.append(_tex_escape(str(v)))
         lines.append(" & ".join(cells) + r" \\")
-    lines.extend([r"\bottomrule", r"\end{tabular}", r"\end{table}"])
+    lines.extend([r"\bottomrule", r"\end{tabular}"])
+    if sig_note:
+        lines.extend(
+            [
+                r"\begin{tablenotes}[flushleft]",
+                r"\footnotesize",
+                rf"\item[] {SIG_NOTE}",
+                r"\end{tablenotes}",
+                r"\end{threeparttable}",
+            ]
+        )
+    lines.append(r"\end{table}")
     return "\n".join(lines)
 
 
 def main() -> None:
-    levels = load_levels()
+    policy_levels = load_policy_levels()
+    vecm_levels = load_vecm_levels()
     diffs = load_diff()
-    rank = johansen_rank(levels)
-    lag_bic = int(select_var_lag(diffs, maxlags=12).loc[lambda d: d["criterion"] == "BIC", "optimal_lag"].iloc[0])
+    trace_rank = trace_johansen_rank(vecm_levels)
+    lag_bic = int(
+        select_var_lag(diffs, maxlags=12).loc[lambda d: d["criterion"] == "BIC", "optimal_lag"].iloc[0]
+    )
 
-    # C3a — VECM at Johansen rank and rank-1 sensitivity
-    vecm_r = vecm_granger_table(levels, rank)
+    vecm_r = vecm_granger_table(vecm_levels, trace_rank)
     vecm_r.to_csv(OUT / "vecm_granger_rank.csv", index=False)
-    if rank != 1:
-        vecm1 = vecm_granger_table(levels, 1)
-        vecm1.to_csv(OUT / "vecm_granger_rank1.csv", index=False)
 
-    # C3b — Toda–Yamamoto on levels (p from BIC on differences)
-    ty = ty_granger_table(levels, lag_bic)
+    ty = ty_granger_table(policy_levels, lag_bic)
     ty.to_csv(OUT / "ty_granger_blocks.csv", index=False)
 
-    # C4 — comparison
     comp = comparison_mlr_var()
     comp.to_csv(OUT / "mlr_vs_var_comparison.csv", index=False)
 
     vecm_show = vecm_r.copy()
     vecm_show["causing"] = vecm_show["causing"].map(lambda x: VAR_LABELS.get(x, x))
     vecm_tex = vecm_show[["causing", "test_stat", "p_value"]].round(4)
-    (OUT / "table_vecm_granger.tex").write_text(
-        latex_table(
-            vecm_tex,
-            f"VECM Granger causality (cointegrating rank $r={rank}$, levels)",
-            "tab:vecm_granger",
-            "lrrr",
-            ["Cause", "Stat.", "$p$-value"],
-        )
-    )
+    (OUT / "table_vecm_granger.tex").write_text(vecm_latex_table(vecm_tex, trace_rank))
 
     ty_show = ty.copy()
     ty_show["causing"] = ty_show["causing"].map(lambda x: VAR_LABELS.get(x, x))
     (OUT / "table_ty_granger.tex").write_text(
         latex_table(
             ty_show[["causing", "p_lags", "total_lags", "ty_block_p"]].round(4),
-            f"Toda--Yamamoto Granger tests on levels ($p={lag_bic}$, $d_{{max}}={DMAX_TY}$)",
+            f"Toda--Yamamoto Granger tests, policy block ($p={lag_bic}$, $d_{{max}}={DMAX_TY}$)",
             "tab:ty_granger",
             "lrrr",
             ["Cause", "$p$", "Total lags", "$p$-value"],
+            p_cols=frozenset({"ty_block_p"}),
+            sig_note=True,
         )
     )
 
@@ -217,15 +274,19 @@ def main() -> None:
     (OUT / "table_mlr_vs_var.tex").write_text(
         latex_table(
             comp_show,
-            "Forecasting $\\Delta$Bank Rate: single-equation MLR ($p=6$, HAC) vs.\\ VAR in differences ($p=4$, BIC)",
+            f"Forecasting $\\Delta$Bank Rate: single-equation MLR ($p=6$, HAC) vs.\\ VAR in differences ($p={lag_bic}$, BIC)",
             "tab:mlr_vs_var",
             "lrr",
             ["Predictor", "MLR block $p$", "VAR block $p$"],
+            p_cols=frozenset({"mlr_granger_block_p_hac", "var_diff_block_p"}),
+            sig_note=True,
         )
     )
 
     meta = {
-        "johansen_rank": rank,
+        "vecm_rank": trace_rank,
+        "vecm_vars": VECM_VARS,
+        "vecm_caused": VECM_CAUSED,
         "vecm_granger": vecm_r.to_dict(orient="records"),
         "ty_granger": ty.to_dict(orient="records"),
         "ty_p": lag_bic,
@@ -233,10 +294,10 @@ def main() -> None:
     }
     (OUT / "phase_c_summary.json").write_text(json.dumps(meta, indent=2))
 
-    print(f"Johansen rank: {rank}")
-    print("\nVECM Granger (rank={}):".format(rank))
+    print(f"External VECM rank: {trace_rank}")
+    print("\nVECM Granger (forecast reserve stock):")
     print(vecm_r)
-    print(f"\nToda–Yamamoto (p={lag_bic}, dmax={DMAX_TY}):")
+    print(f"\nToda–Yamamoto policy block (p={lag_bic}, dmax={DMAX_TY}):")
     print(ty)
     print("\nMLR vs VAR:")
     print(comp)

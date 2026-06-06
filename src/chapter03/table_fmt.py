@@ -1,0 +1,31 @@
+"""LaTeX helpers for tabular p-values (bold = significant at 5%)."""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+SIG_NOTE = r"Bold entries: $p<0.05$ (two-sided)."
+
+
+def fmt_p(p: Any, *, decimals: int = 4) -> str:
+    if p is None:
+        return "---"
+    try:
+        pv = float(p)
+    except (TypeError, ValueError):
+        return str(p)
+    if math.isnan(pv) or math.isinf(pv):
+        return "---"
+    if pv < 0.001:
+        return r"$<0.001$"
+    return f"{pv:.{decimals}f}"
+
+
+def fmt_p_bold(p: Any, *, alpha: float = 0.05, decimals: int = 4) -> str:
+    s = fmt_p(p, decimals=decimals)
+    if s == "---":
+        return s
+    if float(p) < alpha:
+        return f"\\textbf{{{s}}}"
+    return s

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Lag-length robustness: HAC block tests and lag-1 3m coefficient at p=1, 4, 6.
+Lag-length robustness: HAC block tests for all ten predictors at p=1, 4, 6.
 
   ./venv/bin/python src/chapter03/lag_sensitivity.py
 """
@@ -17,12 +17,11 @@ sys.path.insert(0, str(_CH3))
 sys.path.insert(0, str(_CH3.parent))
 
 from canonical_granger_hac import (  # noqa: E402
-    HEADLINE,
     LABELS,
     block_granger,
     fit_mlr,
 )
-from phase_b_robustness import latex_table  # noqa: E402
+from table_fmt import SIG_NOTE, fmt_p_bold  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 OUT = REPO / "results" / "chapter03_diagnostics"
@@ -32,12 +31,20 @@ HAC_LAGS = 6
 LAG_SET = (1, 4, 6)
 
 
+LAG_NOTE = (
+    r"We report $p=1$ (BIC/HQIC), $p=6$ (confirmatory maximum), and $p=4$ as a midpoint; "
+    r"orders $2,3,5$ are omitted to keep the table readable (full IC path in Table~\ref{tab:ch2_lag_ic})."
+)
+
+
 def main() -> None:
     rows = []
     for p in LAG_SET:
-        reg, response, response_lags, _, predictors, ols, hac = fit_mlr(p, hac_lags=HAC_LAGS)
+        _, response, response_lags, _, predictors, ols, hac = fit_mlr(
+            p, hac_lags=HAC_LAGS, monthly_seasonals=True
+        )
         rl = [c for c in ols.params.index if c.startswith(response) and "_lag" in c]
-        for var in HEADLINE:
+        for var in predictors:
             bg = block_granger(ols, hac, var, rl)
             rows.append(
                 {
@@ -45,18 +52,7 @@ def main() -> None:
                     "predictor": var,
                     "label": LABELS.get(var, var),
                     "block_p_hac": bg.get("p_hac"),
-                    "n_obs": int(ols.nobs),
-                    "adj_r2": float(ols.rsquared_adj),
-                }
-            )
-        lag1 = f"Market_Rate_3Month_diff_lag1"
-        if lag1 in ols.params.index:
-            rows.append(
-                {
-                    "p": p,
-                    "predictor": "_lag1_3m_coef",
-                    "label": "Lag-1 coef. on 3m rate",
-                    "block_p_hac": float(ols.params[lag1]),
+                    "sig_hac_5pct": bg.get("sig_hac_5pct"),
                     "n_obs": int(ols.nobs),
                     "adj_r2": float(ols.rsquared_adj),
                 }
@@ -65,44 +61,57 @@ def main() -> None:
     df = pd.DataFrame(rows)
     df.to_csv(OUT / "lag_sensitivity_blocks.csv", index=False)
 
-    blocks = df[df["predictor"] != "_lag1_3m_coef"].copy()
-    pivot = blocks.pivot(index="label", columns="p", values="block_p_hac").round(4)
-    pivot.columns = [f"$p={c}$" for c in pivot.columns]
-    pivot = pivot.reset_index().rename(columns={"label": "Predictor"})
+    pivot = df.pivot(index="label", columns="p", values="block_p_hac")
+    meta = df.drop_duplicates("p")[["p", "n_obs"]].set_index("p")
+    ic = pd.read_csv(OUT / "mlr_lag_selection_ic.csv")
+    best_aic = int(ic.loc[ic["aic"].idxmin(), "max_lag_p"])
+    best_bic = int(ic.loc[ic["bic"].idxmin(), "max_lag_p"])
+    best_hqic = int(ic.loc[ic["hqic"].idxmin(), "max_lag_p"])
 
-    coef_row = df[df["predictor"] == "_lag1_3m_coef"].set_index("p")["block_p_hac"]
-    meta = df[df["predictor"] == HEADLINE[0]].drop_duplicates("p")[["p", "n_obs", "adj_r2"]]
+    # Sort by block p at p=6 (same ordering spirit as tab:ch2_all_blocks).
+    order = pivot[6].sort_values().index.tolist()
+    pivot = pivot.loc[order]
 
-    lines_extra = [
-        r"\addlinespace",
-        r"\multicolumn{4}{l}{\textit{Lag-1 coefficient on $\Delta$(3m rate):}} \\",
-    ]
-    for p in LAG_SET:
-        c = coef_row.get(p, float("nan"))
-        lines_extra.append(f" & \\multicolumn{{3}}{{l}}{{$p={p}$: {c:+.3f}}} \\\\")
+    def _n(p: int) -> int:
+        return int(meta.loc[p, "n_obs"])
 
-    n510 = int(meta.loc[meta["p"] == 6, "n_obs"].iloc[0]) if 6 in meta["p"].values else 510
-    foot = (
-        r"\multicolumn{4}{l}{\footnotesize $N=515$ at $p=1$, $N=512$ at $p=4$, "
-        f"$N={n510}$ at $p=6$. BIC selects $p=1$; AIC/HQIC select $p=4$. "
-        r"Main text uses $p=6$ to match heatmap max-lag search.} \\"
-    )
+    body = []
+    for label in pivot.index:
+        vals = [fmt_p_bold(pivot.loc[label, c]) for c in LAG_SET]
+        body.append(f"{label} & {' & '.join(vals)} \\\\")
 
-    tex = latex_table(
-        pivot,
-        "HAC block $p$-values by maximum lag length (canonical ten-predictor MLR)",
-        "tab:lag_sensitivity",
-        "lrrr",
-        col_labels=["Predictor", "$p=1$", "$p=4$", "$p=6$"],
-    )
-    # Inject lag-1 row before bottomrule
-    tex = tex.replace(r"\bottomrule", "\n".join(lines_extra) + "\n" + foot + "\n\\bottomrule")
+    tex = rf"""% @singlecolumn
+\begin{{table}}[!tb]
+\centering
+\footnotesize
+\begin{{threeparttable}}
+\caption{{HAC block $p$-values by maximum lag length (canonical ten-predictor MLR with monthly seasonal dummies)}}
+\label{{tab:lag_sensitivity}}
+\setlength{{\tabcolsep}}{{3pt}}
+\begin{{tabular}}{{@{{}}lrrr@{{}}}}
+\toprule
+Predictor & $p=1$ & $p=4$ & $p=6$ \\
+\midrule
+{chr(10).join(body)}
+\bottomrule
+\end{{tabular}}
+\begin{{tablenotes}}[flushleft]
+\footnotesize
+\item[] $N={_n(1)}/{_n(4)}/{_n(6)}$ at $p=1/4/6$. Joint Wald tests on all lags $1,\ldots,p$ with Newey--West HAC (6 lags).
+\item[] {SIG_NOTE}
+\item[] {LAG_NOTE}
+\item[] BIC: $p={best_bic}$; AIC: $p={best_aic}$; HQIC: $p={best_hqic}$; confirmatory text: $p=6$ (heatmap max lag).
+\end{{tablenotes}}
+\end{{threeparttable}}
+\end{{table}}
+"""
 
     (OUT / "table_lag_sensitivity.tex").write_text(tex)
 
+    sig = pivot.apply(lambda row: (row < 0.05).all(), axis=1)
     print("Lag sensitivity (block p, HAC):")
-    print(pivot.to_string())
-    print("\nLag-1 3m coefficients:", dict(coef_row))
+    print(pivot.round(4).to_string())
+    print("\nSignificant at all three depths (p<0.05):", sig[sig].index.tolist())
     print(f"\nWrote {OUT / 'table_lag_sensitivity.tex'}")
 
 

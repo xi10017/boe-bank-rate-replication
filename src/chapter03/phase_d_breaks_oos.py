@@ -36,9 +36,8 @@ MAX_BREAKS = 3
 CORE_PREDICTORS = [
     "Market_Rate_3Month_diff",
     "Market_Rate_6Month_diff",
-    "Call_Money_Rate_diff",
     "Exchange_Rate_USD_diff",
-    "Bank_Reserves_diff",
+    "Gold_Flow_diff",
     "Imports_diff",
 ]
 
@@ -329,7 +328,8 @@ def pseudo_realtime_forecasts(
         for name, use_cols in specs:
             try:
                 res = fit_ols_frame(y_train, X_train[use_cols])
-                y_hat = float(res.predict(sm.add_constant(x_test[:, : len(use_cols)], has_constant="add"))[0])
+                x_use = test_row[use_cols].values.reshape(1, -1)
+                y_hat = float(res.predict(sm.add_constant(x_use, has_constant="add"))[0])
             except Exception:
                 y_hat = np.nan
             rows.append(

@@ -114,11 +114,11 @@ def create_composite_heatmap_all_pvalues(data_dict, output_file):
     
     # Get all variables
     all_expected_vars = [
-        'Market_Rate_3Month_diff', 'Market_Rate_6Month_diff', 'Call_Money_Rate_diff',
-        'Stock_Price_Index_diff', 'Exchange_Rate_USD_diff',
+        'Market_Rate_3Month_diff', 'Market_Rate_6Month_diff',
+        'Gilt_Price_Index_diff', 'Exchange_Rate_USD_diff',
         'Imports_diff', 'Exports_diff',
-        'Wholesale_Price_Index_diff', 'Industrial_Production_diff',
-        'Bank_Reserves_diff'
+        'Wheat_Price_diff', 'Industrial_Share_Price_Index_diff',
+        'Gold_Flow_diff', 'BoE_Reserve_Notes_Coin_diff',
     ]
     
     # Create matrices: rows = variables, columns = lags (1-6)

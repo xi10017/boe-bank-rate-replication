@@ -21,6 +21,7 @@ sys.path.insert(0, str(_CH2.parent))
 
 from confs import max_lags_to_test  # noqa: E402
 from mlr_canonical import REPO, fit_mlr  # noqa: E402
+from table_fmt import SIG_NOTE, fmt_p_bold  # noqa: E402
 
 OUT_DIR = REPO / "results" / "chapter03_diagnostics"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -38,20 +39,20 @@ HEADLINE = [
 LABELS = {
     "Market_Rate_3Month_diff": "3-month market rate",
     "Market_Rate_6Month_diff": "6-month market rate",
-    "Call_Money_Rate_diff": "Call money rate",
     "Exchange_Rate_USD_diff": "USD/GBP exchange rate",
-    "Bank_Reserves_diff": "Bank reserves",
+    "Gold_Flow_diff": "Gold flow",
+    "BoE_Reserve_Notes_Coin_diff": "BoE reserve stock",
     "Imports_diff": "Imports",
     "Exports_diff": "Exports",
-    "Industrial_Production_diff": "Industrial production",
-    "Stock_Price_Index_diff": "Stock price index",
-    "Wholesale_Price_Index_diff": "Wholesale price index",
+    "Industrial_Share_Price_Index_diff": "Industrial share prices",
+    "Gilt_Price_Index_diff": "Gilt price index",
+    "Wheat_Price_diff": "Wheat price",
 }
 
 
 def fit_canonical():
     reg, response_column, response_lags, all_lags, predictors, ols, hac = fit_mlr(
-        MAX_LAG, hac_lags=HAC_LAGS
+        MAX_LAG, hac_lags=HAC_LAGS, monthly_seasonals=True
     )
     return reg, response_column, ols, hac, all_lags, predictors
 
@@ -128,7 +129,7 @@ def latex_headline_table(coef_df: pd.DataFrame, blocks: pd.DataFrame) -> str:
         r"\begin{table}[H]",
         r"\centering",
         r"\small",
-        r"\caption{Canonical Granger regression ($p=6$): coefficients on selected predictors of $\Delta$Bank Rate (Newey--West HAC, 6 lags)}",
+        r"\caption{Canonical Granger regression ($p=6$) with monthly seasonal dummies: coefficients on selected predictors of $\Delta$Bank Rate (Newey--West HAC, 6 lags)}",
         r"\label{tab:ch2_canonical_hac}",
         r"\begin{tabular}{llrrrr}",
         r"\toprule",
@@ -163,7 +164,8 @@ def latex_all_blocks_table(blocks: pd.DataFrame) -> str:
         r"\begin{table}[H]",
         r"\centering",
         r"\small",
-        r"\caption{HAC block Granger tests on all ten predictors ($p=6$, canonical MLR)}",
+        r"\begin{threeparttable}",
+        r"\caption{HAC block Granger tests on all ten predictors ($p=6$, canonical MLR with monthly seasonal dummies)}",
         r"\label{tab:ch2_all_blocks}",
         r"\begin{tabular}{lr}",
         r"\toprule",
@@ -172,9 +174,19 @@ def latex_all_blocks_table(blocks: pd.DataFrame) -> str:
     ]
     for _, r in sub.iterrows():
         lab = r.get("label", LABELS.get(r["variable"], r["variable"]))
-        sig = "Yes" if r["p_hac"] < 0.05 else "No"
-        lines.append(f"{lab} & {r['p_hac']:.4f} ({sig}) \\\\")
-    lines.extend([r"\bottomrule", r"\end{tabular}", r"\end{table}"])
+        lines.append(f"{lab} & {fmt_p_bold(r['p_hac'])} \\\\")
+    lines.extend(
+        [
+            r"\bottomrule",
+            r"\end{tabular}",
+            r"\begin{tablenotes}[flushleft]",
+            r"\footnotesize",
+            rf"\item[] {SIG_NOTE}",
+            r"\end{tablenotes}",
+            r"\end{threeparttable}",
+            r"\end{table}",
+        ]
+    )
     return "\n".join(lines)
 
 

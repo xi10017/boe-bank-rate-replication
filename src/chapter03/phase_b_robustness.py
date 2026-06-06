@@ -43,23 +43,21 @@ HEADLINE = ["Market_Rate_3Month_diff", "Exchange_Rate_USD_diff", "Imports_diff"]
 CORE_PREDICTORS = [
     "Market_Rate_3Month_diff",
     "Market_Rate_6Month_diff",
-    "Call_Money_Rate_diff",
     "Exchange_Rate_USD_diff",
-    "Bank_Reserves_diff",
+    "Gold_Flow_diff",
     "Imports_diff",
 ]
 
 PREDICTOR_LABEL = {
     "Market_Rate_3Month_diff": "3-month market rate",
     "Market_Rate_6Month_diff": "6-month market rate",
-    "Call_Money_Rate_diff": "Call money rate",
     "Exchange_Rate_USD_diff": "USD/GBP exchange rate",
-    "Bank_Reserves_diff": "Bank reserves",
+    "Gold_Flow_diff": "Gold flow",
     "Imports_diff": "Imports",
     "Exports_diff": "Exports",
-    "Industrial_Production_diff": "Industrial production",
-    "Stock_Price_Index_diff": "Stock price index",
-    "Wholesale_Price_Index_diff": "Wholesale price index",
+    "Industrial_Share_Price_Index_diff": "Industrial share prices",
+    "Gilt_Price_Index_diff": "Gilt price index",
+    "Wheat_Price_diff": "Wheat price",
 }
 
 FX_MEASURE_LABEL = {
@@ -105,8 +103,12 @@ def _block_p(hac, var: str, max_lag: int, param_index=None) -> float:
 def build_parity_series(levels: pd.DataFrame) -> pd.DataFrame:
     """Deviation from mint parity and gold-point pressure (levels → first difference)."""
     fx = levels["Exchange_Rate_USD"].astype(float)
-    # NBER series is $/£ × 10 in this sample (median ≈ 42 → 4.2 $/£)
+    # Panel uses m14105 ($/£). Legacy misbuild used m14081 (circulation ~40+).
     scale = 10.0 if fx.median() > 10 else 1.0
+    if scale > 1:
+        raise ValueError(
+            "Exchange_Rate_USD looks like circulation (m14081); rebuild panel with m14105."
+        )
     fx_usd = fx / scale
     parity = MINT_PARITY_USD_PER_GBP
     band = GOLD_POINT_PCT * parity
@@ -123,20 +125,19 @@ def build_parity_series(levels: pd.DataFrame) -> pd.DataFrame:
 
 
 def b1_seasonality() -> pd.DataFrame:
-    reg, resp, resp_lags, all_lags, preds, ols_base, hac_base = fit_mlr(MAX_LAG_CANONICAL)
-
-    date_col = "Date" if "Date" in reg.columns else "date"
-    months = pd.to_datetime(reg[date_col]).dt.month
-    dummies = pd.get_dummies(months, prefix="m", drop_first=True).astype(float)
-    X = pd.concat([reg[resp_lags + all_lags].astype(float), dummies], axis=1)
-    X = sm.add_constant(X, has_constant="add")
-    y = reg[resp]
-    ols = sm.OLS(y, X).fit()
-    hac = _hac(ols)
+    _, _, _, _, preds, ols_season, hac_season = fit_mlr(
+        MAX_LAG_CANONICAL, hac_lags=HAC_LAGS, monthly_seasonals=True
+    )
+    _, _, _, _, _, ols_base, hac_base = fit_mlr(
+        MAX_LAG_CANONICAL, hac_lags=HAC_LAGS, monthly_seasonals=False
+    )
 
     rows = []
-    for spec, model, h in [("baseline_no_season", ols_base, hac_base), ("monthly_seasonality", ols, hac)]:
-        for var in HEADLINE:
+    for spec, model, h in [
+        ("monthly_seasonality", ols_season, hac_season),
+        ("baseline_no_season", ols_base, hac_base),
+    ]:
+        for var in preds:
             rows.append(
                 {
                     "specification": spec,
@@ -231,17 +232,23 @@ def b4_probit_logit() -> pd.DataFrame:
 
 
 def _window_masks(dates: pd.Series):
-    start = pd.Timestamp(year=rolling_window_start_year, month=rolling_window_start_month, day=1)
-    end = pd.Timestamp(year=rolling_window_end_year, month=rolling_window_end_month, day=1)
+    """Match rolling_window_analysis.py: stop when window end year exceeds panel end."""
     step = rolling_window_step_years
     win_years = rolling_window_years
     d = pd.to_datetime(dates)
-    cur = start
-    while cur + pd.DateOffset(years=win_years) <= end + pd.DateOffset(months=1):
-        w_end = cur + pd.DateOffset(years=win_years) - pd.DateOffset(months=1)
-        mask = (d >= cur) & (d <= w_end)
-        yield cur.year, w_end.year, mask
-        cur += pd.DateOffset(years=step)
+    cur_year = rolling_window_start_year
+    cur_month = rolling_window_start_month
+    while True:
+        end_year = cur_year + win_years
+        if end_year > rolling_window_end_year:
+            break
+        cur = pd.Timestamp(year=cur_year, month=cur_month, day=1)
+        end_date = pd.Timestamp(year=end_year, month=cur_month, day=1) + pd.DateOffset(
+            months=1
+        ) - pd.DateOffset(days=1)
+        mask = (d >= cur) & (d <= end_date)
+        yield cur_year, end_year, mask
+        cur_year += step
 
 
 def _load_us_call_money() -> pd.DataFrame:
@@ -407,26 +414,40 @@ def latex_table(
     label: str,
     col_format: str,
     col_labels: list[str] | None = None,
+    *,
+    p_cols: frozenset[str] | None = None,
+    sig_note: bool = False,
 ) -> str:
+    from table_fmt import SIG_NOTE, fmt_p_bold  # noqa: E402
+
+    p_cols = p_cols or frozenset()
     cols = list(df.columns)
     headers = col_labels if col_labels else [_tex_cell(c) for c in cols]
     lines = [
         r"\begin{table}[H]",
         r"\centering",
         r"\small",
-        f"\\caption{{{caption}}}",
-        f"\\label{{{label}}}",
-        f"\\begin{{tabular}}{{{col_format}}}",
-        r"\toprule",
-        " & ".join(headers) + r" \\",
-        r"\midrule",
     ]
+    if sig_note:
+        lines.append(r"\begin{threeparttable}")
+    lines.extend(
+        [
+            f"\\caption{{{caption}}}",
+            f"\\label{{{label}}}",
+            f"\\begin{{tabular}}{{{col_format}}}",
+            r"\toprule",
+            " & ".join(headers) + r" \\",
+            r"\midrule",
+        ]
+    )
     for _, row in df.iterrows():
         cells = []
         for c in cols:
             v = row[c]
             if isinstance(v, float):
-                if c in ("sig_3m_pct",):
+                if c in p_cols:
+                    cells.append(fmt_p_bold(v))
+                elif c in ("sig_3m_pct",):
                     cells.append(f"{v:.1f}")
                 elif abs(v) >= 0.0001 or v == 0:
                     cells.append(f"{v:.4f}")
@@ -435,7 +456,18 @@ def latex_table(
             else:
                 cells.append(_tex_cell(v))
         lines.append(" & ".join(cells) + r" \\")
-    lines.extend([r"\bottomrule", r"\end{tabular}", r"\end{table}"])
+    lines.extend([r"\bottomrule", r"\end{tabular}"])
+    if sig_note:
+        lines.extend(
+            [
+                r"\begin{tablenotes}[flushleft]",
+                r"\footnotesize",
+                rf"\item[] {SIG_NOTE}",
+                r"\end{tablenotes}",
+                r"\end{threeparttable}",
+            ]
+        )
+    lines.append(r"\end{table}")
     return "\n".join(lines)
 
 
@@ -459,6 +491,7 @@ def main() -> None:
     s1_show = s1[s1["predictor"] != "_model_"].pivot(
         index="predictor", columns="specification", values="block_p_hac"
     ).round(4)
+    s1_show = s1_show[["monthly_seasonality", "baseline_no_season"]]
     s1_show.to_csv(OUT / "seasonality_pivot.csv")
     s1_tex = s1_show.reset_index().rename(columns={"predictor": "Predictor"})
     s1_tex["Predictor"] = s1_tex["Predictor"].map(
@@ -467,10 +500,12 @@ def main() -> None:
     (OUT / "table_seasonality.tex").write_text(
         latex_table(
             s1_tex,
-            "HAC block $p$-values: canonical MLR with and without monthly seasonal dummies ($p=6$)",
+            "HAC block $p$-values: canonical MLR with monthly seasonal dummies vs.\\ no-seasonal robustness ($p=6$)",
             "tab:seasonality",
             "lrr",
-            col_labels=["Predictor", "No season", "With season"],
+            col_labels=["Predictor", "With season", "No season"],
+            p_cols=frozenset({"baseline_no_season", "monthly_seasonality"}),
+            sig_note=True,
         )
     )
 
@@ -485,6 +520,8 @@ def main() -> None:
             "tab:parity_fx",
             "lr",
             col_labels=["FX measure", "Block $p$ (HAC)"],
+            p_cols=frozenset({"block_p_hac"}),
+            sig_note=True,
         )
     )
 
@@ -499,6 +536,8 @@ def main() -> None:
             "tab:intdiff",
             "lr",
             col_labels=["External measure", "Block $p$ (HAC)"],
+            p_cols=frozenset({"block_p_hac"}),
+            sig_note=True,
         )
     )
 
@@ -513,6 +552,47 @@ def main() -> None:
             "llrr",
             col_labels=["Outcome", "Predictor", "Probit $p$", "Logit $p$"],
         )
+    )
+
+    inc = s4[(s4["predictor"] != "_error_") & (s4["outcome"] == "rate_increase")].copy()
+    n_obs = int(inc["n"].iloc[0]) if len(inc) else 0
+    n_inc = int(inc["n_success"].iloc[0]) if len(inc) else 0
+
+    from table_fmt import SIG_NOTE, fmt_p_bold  # noqa: E402
+
+    prob_main_lines = []
+    for _, r in inc.iterrows():
+        label = PREDICTOR_LABEL.get(r["predictor"], _tex_cell(r["predictor"]))
+        prob_main_lines.append(
+            f"{label} & {fmt_p_bold(r['probit_block_p'])} & {fmt_p_bold(r['logit_block_p'])} \\\\"
+        )
+    (OUT / "table_probit_main.tex").write_text(
+        "\n".join(
+            [
+                r"% @singlecolumn",
+                r"\begin{table}[H]",
+                r"\centering",
+                r"\small",
+                r"\begin{threeparttable}",
+                r"\caption{Probit and logit: joint significance of six lags for Bank Rate increases}",
+                r"\label{tab:probit_main}",
+                r"\begin{tabular}{lrr}",
+                r"\toprule",
+                r"Predictor & Probit $p$ & Logit $p$ \\",
+                r"\midrule",
+                *prob_main_lines,
+                r"\bottomrule",
+                r"\end{tabular}",
+                r"\begin{tablenotes}[flushleft]",
+                r"\footnotesize",
+                rf"\item Outcome: $\mathbb{{P}}(\Delta\text{{Bank Rate}}>0)$; {n_obs} observations, {n_inc} increases. Full specification in Table~\ref{{tab:probit}}.",
+                rf"\item[] {SIG_NOTE}",
+                r"\end{tablenotes}",
+                r"\end{threeparttable}",
+                r"\end{table}",
+            ]
+        )
+        + "\n"
     )
 
     s3_tex = s3.copy()

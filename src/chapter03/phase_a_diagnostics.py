@@ -33,7 +33,6 @@ LAG_RANGE = range(1, 7)
 RATE_VARS = [
     "Market_Rate_3Month_diff",
     "Market_Rate_6Month_diff",
-    "Call_Money_Rate_diff",
 ]
 
 
@@ -115,6 +114,8 @@ def vif_table() -> pd.DataFrame:
 def latex_ic_table(df: pd.DataFrame) -> str:
     best_aic = int(df.loc[df["aic"].idxmin(), "max_lag_p"])
     best_bic = int(df.loc[df["bic"].idxmin(), "max_lag_p"])
+    best_hqic = int(df.loc[df["hqic"].idxmin(), "max_lag_p"])
+    n_confirm = int(df.loc[df["max_lag_p"] == CANONICAL_LAG, "n_obs"].iloc[0])
     lines = [
         r"\begin{table}[H]",
         r"\centering",
@@ -139,7 +140,7 @@ def latex_ic_table(df: pd.DataFrame) -> str:
     lines.extend(
         [
             r"\bottomrule",
-            r"\multicolumn{6}{l}{\footnotesize $^\dagger$ Lowest AIC; $^\ddagger$ lowest BIC. Main specification uses $p=6$ (510 observations).} \\",
+            rf"\multicolumn{{6}}{{l}}{{\footnotesize $^\dagger$ Lowest AIC ($p={best_aic}$); $^\ddagger$ lowest BIC ($p={best_bic}$); lowest HQIC ($p={best_hqic}$). Main specification uses $p={CANONICAL_LAG}$ ($N={n_confirm}$).}} \\",
             r"\end{tabular}",
             r"\end{table}",
         ]
@@ -181,13 +182,14 @@ def latex_vif_table(summary: pd.DataFrame, top_n: int = 8) -> str:
     labels = {
         "Market_Rate_3Month_diff": "3-month market rate",
         "Market_Rate_6Month_diff": "6-month market rate",
-        "Call_Money_Rate_diff": "Call money rate",
         "Exchange_Rate_USD_diff": "USD/GBP exchange rate",
-        "Bank_Reserves_diff": "Bank reserves",
+        "Gold_Flow_diff": "Gold flow",
+        "BoE_Reserve_Notes_Coin_diff": "BoE reserve stock",
         "Imports_diff": "Imports",
         "Exports_diff": "Exports",
-        "Industrial_Production_diff": "Industrial production",
-        "Stock_Price_Index_diff": "Stock price index",
+        "Industrial_Share_Price_Index_diff": "Industrial share prices",
+        "Gilt_Price_Index_diff": "Gilt price index",
+        "Wheat_Price_diff": "Wheat price",
     }
     for _, r in sub.iterrows():
         lab = labels.get(r.base_variable, r.base_variable.replace("_diff", "").replace("_", " "))

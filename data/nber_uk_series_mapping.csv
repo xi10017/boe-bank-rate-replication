@@ -1,0 +1,12 @@
+column,nber_id,description,obs_1870_1913,missing_in_panel
+Bank_Rate,m13013,"GB: Bank of England minimum discount rate (official Bank Rate), % p.a.",528,0
+Market_Rate_3Month,m13016,"GB: London open market rate of discount, % p.a.",528,0
+Gilt_Price_Index,m11019,GB: London index of prices of fixed-interest (gilt) securities.,528,0
+Imports,m07029,"GB: Total imports, value (£ millions).",528,0
+Exports,m07024,GB: Total exports of produce and manufactures (£ millions).,528,0
+Wheat_Price,m04002,"GB: Wheat prices, shillings per quarter (commodity-pressure proxy).",528,0
+Industrial_Share_Price_Index,m11012a,GB: Index of industrial ordinary share prices (activity proxy; not factory IP).,528,0
+Gold_Flow,m14108,GB: Net gold bullion and specie trade from UK trade accounts (£ thousands).,528,0
+Market_Rate_6Month,MILLENNIUM_M9_COL8,"GB: Prime bank bill rate on 6-month bills, % p.a.; monthly average (Nishimura 1971, Millennium M9 col 8).",528,0
+Exchange_Rate_USD,USUKFXUKM,"US/UK $ per £, monthly (FRED USUKFXUKM / BoE Millennium).",528,0
+BoE_Reserve_Notes_Coin,BoE_WEEKLY_BD_COL5,GB: Banking Department reserve of notes and coin (£ millions); last weekly observation each month (BoE weekly balance sheet).,528,0

@@ -15,7 +15,7 @@ result_dir = "../results/"
 # Analysis configuration
 max_terms = None  # Maximum number of search terms to use (None = use all)
 response_var = "Bank_Rate_diff"  # Response variable column name (Bank Rate for Financial Panics analysis) - USING DIFFERENCED DATA
-max_lags_to_test = 6  # Maximum number of lags to test (6 months lag for monthly data - with 10 variables and 517 observations, we have plenty of degrees of freedom)
+max_lags_to_test = 6  # Maximum number of lags to test (6 months; UK panel N=521 at p=6, Jan 1870 start)
 
 # Data filtering thresholds
 low_variance_threshold = 0.0  # Standard deviation threshold for filtering low variance columns (0.0 = only filter truly constant columns, includes all variables with any variation)
