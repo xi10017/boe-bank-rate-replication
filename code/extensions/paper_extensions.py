@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """
-Referee-response extensions for Chapter 6 manuscript.
+Supplementary tables for the published paper.
 
-  ./venv/bin/python src/chapter06/referee_extensions.py
-
-Outputs under results/chapter06_referee/:
+Outputs under outputs/extensions/:
   - VAR Granger: Bank Rate -> other variables (feedback)
   - Johansen normalized cointegrating vectors (r=2)
   - HAC block test: reserves vs. reserves/(imports+exports) proxy
@@ -22,7 +20,7 @@ from statsmodels.tsa.api import VAR
 from statsmodels.tsa.vector_ar.vecm import coint_johansen
 
 REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "src" / "chapter03"))
+sys.path.insert(0, str(REPO / "code" / "analysis"))
 
 import statsmodels.api as sm  # noqa: E402
 
@@ -43,7 +41,7 @@ from var_cointegration_analysis import (  # noqa: E402
     trace_johansen_rank,
 )
 
-OUT = REPO / "results" / "chapter06_referee"
+OUT = REPO / "outputs" / "extensions"
 OUT.mkdir(parents=True, exist_ok=True)
 
 HAC_LAGS = 6
@@ -328,7 +326,7 @@ def write_tex() -> None:
         )
     )
 
-    probit_main = REPO / "results" / "chapter03_robustness" / "table_probit_main.tex"
+    probit_main = REPO / "outputs" / "robustness" / "table_probit_main.tex"
     if probit_main.exists():
         (OUT / "table_probit_main.tex").write_text(probit_main.read_text(encoding="utf-8"))
 
@@ -396,7 +394,7 @@ def write_tex() -> None:
 
 def main() -> None:
     write_tex()
-    print(f"Wrote referee extension tables to {OUT}")
+    print(f"Wrote supplementary tables to {OUT}")
 
 
 if __name__ == "__main__":

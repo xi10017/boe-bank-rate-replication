@@ -2,8 +2,6 @@
 """
 Phase A steps A2–A4: lag selection, residual diagnostics, VIF.
 
-Run from repo root:
-  ./venv/bin/python src/chapter03/phase_a_diagnostics.py
 """
 
 from __future__ import annotations
@@ -23,11 +21,11 @@ sys.path.insert(0, str(_CH2.parent))
 
 from mlr_canonical import REPO, fit_mlr  # noqa: E402
 
-OUT_DIR = REPO / "results" / "chapter03_diagnostics"
+OUT_DIR = REPO / "outputs" / "diagnostics"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-CANONICAL_LAG = 6
-HAC_LAGS = 6
+from confs import canonical_lag as CANONICAL_LAG  # noqa: E402
+from confs import hac_lags as HAC_LAGS  # noqa: E402
 LAG_RANGE = range(1, 7)
 
 RATE_VARS = [

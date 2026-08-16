@@ -2,8 +2,6 @@
 """
 A1 — Canonical full-sample Granger MLR (max lag 6) with OLS and Newey–West HAC inference.
 
-Run from repo root:
-  ./venv/bin/python src/chapter03/canonical_granger_hac.py
 """
 
 from __future__ import annotations
@@ -19,17 +17,17 @@ _CH2 = Path(__file__).resolve().parent
 sys.path.insert(0, str(_CH2))
 sys.path.insert(0, str(_CH2.parent))
 
-from confs import max_lags_to_test  # noqa: E402
+from confs import hac_lags, max_lags_to_test  # noqa: E402
 from mlr_canonical import REPO, fit_mlr  # noqa: E402
 from table_fmt import SIG_NOTE, fmt_p_bold  # noqa: E402
 
-OUT_DIR = REPO / "results" / "chapter03_diagnostics"
+OUT_DIR = REPO / "outputs" / "diagnostics"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 MAX_LAG = max_lags_to_test  # 6
-HAC_LAGS = 6
+HAC_LAGS = hac_lags
 
-# Headline predictors for the main thesis table
+# Headline predictors for the main results table
 HEADLINE = [
     "Market_Rate_3Month_diff",
     "Exchange_Rate_USD_diff",

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """
 Phase B robustness: seasonality, gold-parity FX pressure, probit, lighter rolling windows.
-
-  ./venv/bin/python src/chapter03/phase_b_robustness.py
 """
 
 from __future__ import annotations
@@ -34,11 +32,11 @@ from granger_causality_pipeline_refactored import (  # noqa: E402
 )
 from mlr_canonical import REPO, fit_mlr, load_prepared  # noqa: E402
 
-OUT = REPO / "results" / "chapter03_robustness"
+OUT = REPO / "outputs" / "robustness"
 OUT.mkdir(parents=True, exist_ok=True)
 
-MAX_LAG_CANONICAL = 6
-HAC_LAGS = 6
+from confs import canonical_lag as MAX_LAG_CANONICAL  # noqa: E402
+from confs import hac_lags as HAC_LAGS  # noqa: E402
 HEADLINE = ["Market_Rate_3Month_diff", "Exchange_Rate_USD_diff", "Imports_diff"]
 CORE_PREDICTORS = [
     "Market_Rate_3Month_diff",
@@ -80,9 +78,7 @@ OUTCOME_LABEL = {
     "rate_increase": "Rate increase",
 }
 
-# Mint parity in same units as NBER series ($/£); gold points ≈ ±1% (Bordo–MacDonald)
-MINT_PARITY_USD_PER_GBP = 4.866
-GOLD_POINT_PCT = 0.01
+from confs import gold_point_pct as GOLD_POINT_PCT, mint_parity_usd_per_gbp as MINT_PARITY_USD_PER_GBP  # noqa: E402
 
 
 def _hac(ols, maxlags=HAC_LAGS):
@@ -103,7 +99,7 @@ def _block_p(hac, var: str, max_lag: int, param_index=None) -> float:
 def build_parity_series(levels: pd.DataFrame) -> pd.DataFrame:
     """Deviation from mint parity and gold-point pressure (levels → first difference)."""
     fx = levels["Exchange_Rate_USD"].astype(float)
-    # Panel uses m14105 ($/£). Legacy misbuild used m14081 (circulation ~40+).
+    # Panel uses m14105 ($/£); m14081 is circulation and must not be used for FX.
     scale = 10.0 if fx.median() > 10 else 1.0
     if scale > 1:
         raise ValueError(

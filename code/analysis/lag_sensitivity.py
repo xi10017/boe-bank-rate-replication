@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """
 Lag-length robustness: HAC block tests for all ten predictors at p=1, 4, 6.
-
-  ./venv/bin/python src/chapter03/lag_sensitivity.py
 """
 
 from __future__ import annotations
@@ -24,17 +22,11 @@ from canonical_granger_hac import (  # noqa: E402
 from table_fmt import SIG_NOTE, fmt_p_bold  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
-OUT = REPO / "results" / "chapter03_diagnostics"
+OUT = REPO / "outputs" / "diagnostics"
 OUT.mkdir(parents=True, exist_ok=True)
 
-HAC_LAGS = 6
+from confs import hac_lags as HAC_LAGS  # noqa: E402
 LAG_SET = (1, 4, 6)
-
-
-LAG_NOTE = (
-    r"We report $p=1$ (BIC/HQIC), $p=6$ (confirmatory maximum), and $p=4$ as a midpoint; "
-    r"orders $2,3,5$ are omitted to keep the table readable (full IC path in Table~\ref{tab:ch2_lag_ic})."
-)
 
 
 def main() -> None:
@@ -62,26 +54,16 @@ def main() -> None:
     df.to_csv(OUT / "lag_sensitivity_blocks.csv", index=False)
 
     pivot = df.pivot(index="label", columns="p", values="block_p_hac")
-    meta = df.drop_duplicates("p")[["p", "n_obs"]].set_index("p")
-    ic = pd.read_csv(OUT / "mlr_lag_selection_ic.csv")
-    best_aic = int(ic.loc[ic["aic"].idxmin(), "max_lag_p"])
-    best_bic = int(ic.loc[ic["bic"].idxmin(), "max_lag_p"])
-    best_hqic = int(ic.loc[ic["hqic"].idxmin(), "max_lag_p"])
-
     # Sort by block p at p=6 (same ordering spirit as tab:ch2_all_blocks).
     order = pivot[6].sort_values().index.tolist()
     pivot = pivot.loc[order]
-
-    def _n(p: int) -> int:
-        return int(meta.loc[p, "n_obs"])
 
     body = []
     for label in pivot.index:
         vals = [fmt_p_bold(pivot.loc[label, c]) for c in LAG_SET]
         body.append(f"{label} & {' & '.join(vals)} \\\\")
 
-    tex = rf"""% @singlecolumn
-\begin{{table}}[!tb]
+    tex = rf"""\begin{{table}}[!tb]
 \centering
 \footnotesize
 \begin{{threeparttable}}
@@ -97,10 +79,7 @@ Predictor & $p=1$ & $p=4$ & $p=6$ \\
 \end{{tabular}}
 \begin{{tablenotes}}[flushleft]
 \footnotesize
-\item[] $N={_n(1)}/{_n(4)}/{_n(6)}$ at $p=1/4/6$. Joint Wald tests on all lags $1,\ldots,p$ with Newey--West HAC (6 lags).
 \item[] {SIG_NOTE}
-\item[] {LAG_NOTE}
-\item[] BIC: $p={best_bic}$; AIC: $p={best_aic}$; HQIC: $p={best_hqic}$; confirmatory text: $p=6$ (heatmap max lag).
 \end{{tablenotes}}
 \end{{threeparttable}}
 \end{{table}}

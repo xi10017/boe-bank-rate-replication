@@ -1,0 +1,98 @@
+# EEH replication package — edit values here; do not hardcode in analysis scripts.
+package:
+  title: "Systematic Discretion: Bank of England Policy Reaction (1870-1913)"
+  version: "1.0.0"
+
+paths:
+  data_dir: data
+  results_dir: outputs
+  sources_dir: data/sources
+
+panel:
+  levels_file: financial_panics_1870_1913.csv
+  differenced_file: financial_panics_1870_1913_differenced.csv
+  sample_start: "1870-01-01"
+  sample_end: "1913-12-31"
+
+analysis:
+  response_var: Bank_Rate_diff
+  max_lags_to_test: 6
+  hac_lags: 6
+  canonical_lag: 6
+  monthly_seasonals: true
+  low_variance_threshold: 0.0
+  zero_ratio_threshold: 0.8
+  alpha_level: 0.05
+  bonferroni_alpha: 0.05
+  fdr_alpha: 0.05
+  figure_dpi: 300
+  figure_bbox_inches: tight
+
+gold_points:
+  mint_parity_usd_per_gbp: 4.866
+  band_pct: 0.01
+
+rolling_window:
+  years: 7
+  step_years: 1
+  start_year: 1870
+  start_month: 1
+  end_year: 1913
+  end_month: 12
+  min_data_points: 36
+  max_lags: 3
+  folder_name: rolling_window_analysis
+
+oos:
+  lag_depths: [1, 4, 6]
+  min_train_months: 120
+  trim_frac: 0.15
+  max_breaks: 3
+
+output_prefixes:
+  results: granger_significant_terms_data
+  visualization: granger_pvalues_data
+  summary: summary_data
+  time_series: time_series_plots
+  granger_causality: granger_causality_results
+  comprehensive_analysis: comprehensive_analysis
+
+results_subdirs:
+  diagnostics: diagnostics
+  var: multivariate
+  robustness: robustness
+  extensions: extensions
+
+pipeline:
+  # Run in order from package root (see code/run_all.py).
+  scripts:
+    - code/verify_panel.py
+    - code/analysis/canonical_granger_hac.py
+    - code/analysis/phase_a_diagnostics.py
+    - code/analysis/lag_sensitivity.py
+    - code/analysis/var_cointegration_analysis.py
+    - code/analysis/phase_c_vecm_ty.py
+    - code/analysis/phase_b_robustness.py
+    - code/analysis/phase_d_breaks_oos.py
+    - code/extensions/paper_extensions.py
+    - code/granger_causality_pipeline_refactored.py
+    - code/rolling_window_analysis.py
+    - code/analysis/build_exploratory_appendix_tables.py
+    - code/create_composite_heatmap_all_pvalues.py
+    - code/regenerate_heatmaps_pdf.py
+    - code/time_series_analysis.py
+    - code/sync_paper_figures.py
+
+
+data_copy:
+  # Analysis panels and source files bundled with the replication package.
+  analysis:
+    - financial_panics_1870_1913.csv
+    - financial_panics_1870_1913_differenced.csv
+    - panel_variable_sources.csv
+    - nber_uk_series_mapping.csv
+    - DATA_PROVENANCE.md
+  sources:
+    - USUKFXUKM.csv
+    - nber_macrohistory/data.csv
+    - nber_macrohistory/documentation.csv

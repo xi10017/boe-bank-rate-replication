@@ -255,6 +255,6 @@ if __name__ == "__main__":
     
     data_dict = extract_all_pvalues_from_models('Bank_Rate_diff', maxlags=[1,2,3,4,5,6])
     
-    output_file = Path("../results/granger_causality_results/Bank_Rate_diff/composite_pvalues_heatmap.pdf")
+    output_file = Path("outputs/granger_causality_results/Bank_Rate_diff/composite_pvalues_heatmap.pdf")
     create_composite_heatmap_all_pvalues(data_dict, output_file)
 

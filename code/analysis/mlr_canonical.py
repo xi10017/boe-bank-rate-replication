@@ -1,4 +1,4 @@
-"""Shared canonical Granger MLR fitting for Chapter 2 diagnostics."""
+"""Shared canonical Granger MLR fitting for confirmatory diagnostics."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ def monthly_dummies(reg: pd.DataFrame) -> pd.DataFrame:
 def load_prepared(max_lag: int):
     config = AnalysisConfig.from_confs()
     config.data_dir = str(REPO / "data") + "/"
-    config.result_dir = str(REPO / "results") + "/"
+    config.result_dir = str(REPO / "outputs") + "/"
     analyzer = GrangerCausalityAnalyzer(config)
 
     data, search_terms, response_column = analyzer.load_and_prepare_data()

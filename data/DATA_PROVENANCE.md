@@ -2,16 +2,19 @@
 
 ## Canonical provenance table
 
-**`data/panel_variable_sources.csv`** — one row per panel column: source database, file path, **geographic coverage**, native frequency, aggregation rule, units, and citation. Regenerated on every build.
+**`data/panel_variable_sources.csv`** — one row per panel column: source database, file path, **geographic coverage**, native frequency, aggregation rule, units, and citation. Regenerated on every panel build.
 
 **`data/nber_uk_series_mapping.csv`** — compact audit table (column → source ID).
 
 ## Build and verify
 
+From the replication package root:
+
 ```bash
-./venv/bin/python preprocessing/code/build_uk_panel_from_nber.py
-./venv/bin/python preprocessing/code/verify_uk_panel.py
+python run_replication.py --rebuild-data
 ```
+
+This runs `code/preprocessing/build_uk_panel_from_nber.py` and `code/preprocessing/verify_uk_panel.py`.
 
 ## Series map (current column names)
 
@@ -29,9 +32,9 @@
 | Gold_Flow | m14108 | Net gold bullion/specie trade (£ thousands) |
 | BoE_Reserve_Notes_Coin | BoE_WEEKLY_BD_COL5 | Banking Dept. reserve stock (£m) |
 
-## Great Britain vs United Kingdom — is it a problem?
+## Great Britain vs United Kingdom
 
-**Short answer: no, for this thesis — if you describe the sample honestly.**
+**Short answer: no issue for this study, provided the sample is described as in the paper.**
 
 | Label in sources | Typical meaning in 1870–1913 data | Our series |
 |------------------|-----------------------------------|------------|
@@ -44,13 +47,13 @@
 - NBER “Great Britain” trade and price series are the standard long-run UK macro history convention; they are not mixed with, say, French or US series.
 - Gold flow is explicitly **UK** trade accounts; that is **consistent** with sterling external adjustment, not a geographic clash with GB-labelled imports.
 
-**What to write in the paper (one footnote)**
+**Sample description (as in the paper)**
 
 > Sample described as the **United Kingdom under the classical gold standard (1870–1913)**. Most NBER Macrohistory series are labelled *Great Britain*; official gold-trade flows and BoE balance-sheet data are *United Kingdom*. For this period Ireland was part of the UK; historical *Great Britain* trade statistics may not align perfectly with modern UK national accounts but are standard in the literature (NBER Macrohistory; Capie & Webber).
 
-**Not a problem unless** you claim strict modern ONS geographic consistency across every series — we do not.
+**Not a problem unless** one claims strict modern ONS geographic consistency across every series — we do not.
 
-## Legacy column names (removed)
+## Retired column names
 
 | Old name | New name |
 |----------|----------|

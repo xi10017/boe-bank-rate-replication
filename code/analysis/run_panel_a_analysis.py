@@ -3,7 +3,6 @@
 Panel A (1870–1913, no FX): build data, confirmatory HAC blocks, lag sensitivity, rolling windows.
 
   ./venv/bin/python preprocessing/code/build_uk_panel_no_fx.py
-  ./venv/bin/python src/chapter03/run_panel_a_analysis.py
 """
 
 from __future__ import annotations
@@ -29,7 +28,7 @@ from canonical_granger_hac import (  # noqa: E402
 from granger_causality_pipeline_refactored import AnalysisConfig, GrangerCausalityAnalyzer  # noqa: E402
 from mlr_canonical import fit_mlr  # noqa: E402
 
-OUT = REPO / "results" / "panel_a_1870_1913"
+OUT = REPO / "outputs" / "panel_a_1870_1913"
 DATA_DIFF = REPO / "data" / "financial_panics_1870_1913_no_fx_differenced.csv"
 MAX_LAG = 6
 HAC_LAGS = 6
@@ -175,7 +174,7 @@ def main() -> None:
         print(roll.sort_values("uncorrected", ascending=False).to_string(index=False))
 
     # Compare to Panel B snapshot if present
-    pb = REPO / "results" / "chapter03_diagnostics" / "canonical_block_granger_all_hac.csv"
+    pb = REPO / "outputs" / "diagnostics" / "canonical_block_granger_all_hac.csv"
     if pb.exists():
         b = pd.read_csv(pb).sort_values("p_hac")[["label", "p_hac", "sig_hac_5pct"]]
         b = b.rename(columns={"p_hac": "p_hac_panel_b", "sig_hac_5pct": "sig_panel_b"})

@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
 """
-Chapter 3: VAR (policy block, differences) and Johansen/VECM (external I(1) block).
+VAR (policy block, differences) and Johansen/VECM (external I(1) block).
 
 Policy differenced VAR (monthly, 1870--1913):
   Bank_Rate, Market_Rate_3Month, Exchange_Rate_USD, Gold_Flow
 
-External VECM levels system (all I(1) by ADF/KPSS):
+External VECM levels system (all I(1) by ADF):
   Exchange_Rate_USD, Imports, Exports, BoE_Reserve_Notes_Coin
 
-Run from repo root:
-  ./venv/bin/python src/chapter03/var_cointegration_analysis.py
 """
 
 from __future__ import annotations
@@ -21,14 +19,15 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from statsmodels.tsa.api import VAR
-from statsmodels.tsa.stattools import adfuller, kpss
+from statsmodels.tsa.stattools import adfuller
 from statsmodels.tsa.vector_ar.vecm import coint_johansen
 
 from table_fmt import SIG_NOTE, fmt_p_bold  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
-DATA_LEVELS = REPO / "data" / "financial_panics_1870_1913.csv"
-OUT_DIR = REPO / "results" / "chapter03_var"
+from confs import levels_file  # noqa: E402
+DATA_LEVELS = REPO / "data" / levels_file
+OUT_DIR = REPO / "outputs" / "multivariate"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 POLICY_VARS = [
@@ -93,38 +92,10 @@ def adf_table(levels: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def kpss_table(levels: pd.DataFrame) -> pd.DataFrame:
-    rows = []
-    for col in levels.columns:
-        stat, p, _lags, _crit = kpss(levels[col].dropna(), regression="c", nlags="auto")
-        rows.append(
-            {
-                "variable": col,
-                "kpss_stat": float(stat),
-                "kpss_p_value": float(p),
-                "kpss_stationary_5pct": float(p) >= 0.05,
-            }
-        )
-    return pd.DataFrame(rows)
-
-
-def classify_integration_order(adf_stationary: bool, kpss_stationary: bool) -> str:
-    if adf_stationary and kpss_stationary:
-        return "I(0)"
-    if (not adf_stationary) and (not kpss_stationary):
-        return "I(1)"
-    return "Ambiguous"
-
-
 def integration_table(levels: pd.DataFrame) -> pd.DataFrame:
     adf = adf_table(levels)
-    kpss_df = kpss_table(levels)
-    merged = adf.merge(kpss_df, on="variable")
-    merged["order"] = merged.apply(
-        lambda r: classify_integration_order(r["adf_stationary_5pct"], r["kpss_stationary_5pct"]),
-        axis=1,
-    )
-    return merged
+    adf["order"] = adf["adf_stationary_5pct"].map(lambda stationary: "I(0)" if stationary else "I(1)")
+    return adf
 
 
 def trace_johansen_rank(
@@ -217,7 +188,7 @@ def _format_cell(col: str, v) -> str:
     if isinstance(v, bool):
         return "Yes" if v else "No"
     if isinstance(v, (float, np.floating)):
-        if col in ("p_value", "adf_p_value", "kpss_p_value"):
+        if col in ("p_value", "adf_p_value"):
             return f"{float(v):.4f}"
         return f"{float(v):.4f}"
     if col == "test":
@@ -282,8 +253,6 @@ def integration_latex_table(
                     str(r["variable"]),
                     f"{r['adf_stat']:.4f}",
                     f"{r['adf_p_value']:.4f}",
-                    f"{r['kpss_stat']:.4f}",
-                    f"{r['kpss_p_value']:.4f}",
                     str(r["order"]),
                 ]
             )
@@ -297,9 +266,9 @@ def integration_latex_table(
             f"\\caption{{{caption}}}",
             f"\\label{{{label}}}",
             r"\setlength{\tabcolsep}{3pt}",
-            r"\begin{tabular}{lrrrrl}",
+            r"\begin{tabular}{lrrl}",
             r"\toprule",
-            r"Variable & ADF stat. & ADF $p$ & KPSS stat. & KPSS $p$ & Order \\",
+            r"Variable & ADF stat. & ADF $p$ & Order \\",
             r"\midrule",
             *rows,
             r"\bottomrule",
@@ -319,7 +288,7 @@ def johansen_latex_table(joh: pd.DataFrame, trace_rank: int) -> str:
             f"{int(row['rank_r'])} & {trace} & {row['trace_crit_95']:.3f} \\\\"
         )
     note = (
-        "All four series are I(1) by ADF and KPSS (Table~\\ref{tab:ch2_adf_vecm}). "
+        "All four series are nonstationary in levels by ADF (Table~\\ref{tab:ch2_adf_vecm}). "
         f"Trace tests select $r={trace_rank}$ at the 5\\% level. "
         "Bold trace statistics reject $H_0$: rank $\\leq r$ at 5\\%."
     )

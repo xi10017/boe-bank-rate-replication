@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """
 Phase D — Structural breaks (Bai–Perron-style) and pseudo-real-time out-of-sample forecasts.
-
-  ./venv/bin/python src/chapter03/phase_d_breaks_oos.py
 """
 
 from __future__ import annotations
@@ -22,16 +20,16 @@ sys.path.insert(0, str(_CH3.parent))
 
 from mlr_canonical import REPO, load_prepared  # noqa: E402
 
-OOS_LAGS = (1, 4, 6)  # BIC, AIC/HQIC, heatmap upper bound
+from confs import oos_lag_depths as OOS_LAGS  # noqa: E402  # BIC, AIC/HQIC, heatmap upper bound
 
-OUT = REPO / "results" / "chapter03_robustness"
+OUT = REPO / "outputs" / "robustness"
 OUT.mkdir(parents=True, exist_ok=True)
 
-MAX_LAG = 6
-HAC_LAGS = 6
-MIN_TRAIN_MONTHS = 120  # 10 years pseudo-real-time start
-TRIM_FRAC = 0.15
-MAX_BREAKS = 3
+from confs import canonical_lag as MAX_LAG  # noqa: E402
+from confs import hac_lags as HAC_LAGS  # noqa: E402
+from confs import oos_min_train_months as MIN_TRAIN_MONTHS  # noqa: E402  # 10 years pseudo-real-time start
+from confs import oos_trim_frac as TRIM_FRAC  # noqa: E402
+from confs import oos_max_breaks as MAX_BREAKS  # noqa: E402
 
 CORE_PREDICTORS = [
     "Market_Rate_3Month_diff",

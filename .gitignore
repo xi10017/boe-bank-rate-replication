@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+results/
+outputs/
+figures/*.pdf
+figures/*.png
+code/chapter03/
+code/granger_causality_pipeline_refactored.py
+code/rolling_window_analysis.py
+code/preprocessing/

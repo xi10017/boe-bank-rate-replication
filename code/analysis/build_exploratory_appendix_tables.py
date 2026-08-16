@@ -7,9 +7,9 @@ import csv
 from collections import defaultdict
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
-GRANGER = REPO / "results/granger_causality_results/Bank_Rate_diff"
-OUT = REPO / "results/chapter03_diagnostics"
+REPO = Path(__file__).resolve().parents[2]  # package root
+GRANGER = REPO / "outputs" / "granger_causality_results" / "Bank_Rate_diff"
+OUT = REPO / "outputs" / "diagnostics"
 COMP_DIR = GRANGER / "comprehensive_analysis"
 
 PRED_LABEL = {

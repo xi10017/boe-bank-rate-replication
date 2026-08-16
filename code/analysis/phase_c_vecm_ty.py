@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """
 Phase C3–C4: VECM (external I(1) block), Toda–Yamamoto (policy block), MLR vs VAR.
-
-  ./venv/bin/python src/chapter03/phase_c_vecm_ty.py
 """
 
 from __future__ import annotations
@@ -33,7 +31,7 @@ from var_cointegration_analysis import (  # noqa: E402
     trace_johansen_rank,
 )
 
-OUT = REPO / "results" / "chapter03_var"
+OUT = REPO / "outputs" / "multivariate"
 OUT.mkdir(parents=True, exist_ok=True)
 
 HEADLINE_MLR = [
@@ -104,7 +102,7 @@ def ty_granger_table(levels: pd.DataFrame, p: int) -> pd.DataFrame:
 
 
 def comparison_mlr_var() -> pd.DataFrame:
-    mlr = pd.read_csv(REPO / "results" / "chapter03_diagnostics" / "canonical_block_granger_hac.csv")
+    mlr = pd.read_csv(REPO / "outputs" / "diagnostics" / "canonical_block_granger_hac.csv")
     var = pd.read_csv(OUT / "granger_var_blocks.csv")
 
     rows = []
@@ -154,7 +152,7 @@ def vecm_latex_table(df: pd.DataFrame, vecm_rank: int) -> str:
             f"{row['causing']} & {row['test_stat']:.4f} & {fmt_p_bold(row['p_value'])} \\\\"
         )
     note = (
-        "Four-variable I(1) system: USD/GBP, imports, exports, and BoE reserve stock in levels. "
+        "Four-variable external block (nonstationary in levels): USD/GBP, imports, exports, and BoE reserve stock. "
         f"Johansen trace selects $r={vecm_rank}$ (Table~\\ref{{tab:ch2_johansen}}). "
         + SIG_NOTE
     )

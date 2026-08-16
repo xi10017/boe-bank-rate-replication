@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+title: "Replication data and code: Bank of England policy reaction function, 1870–1913"
+message: "If you use this repository, please cite the replication package and the associated paper."
+type: software
+authors:
+  - family-names: Chen
+    given-names: Xi
+date-released: 2026-06-07
+version: 1.0.0
+repository-code: "https://github.com/xi10017/boe-bank-rate-replication"
+abstract: "Code, derived monthly panels, source inputs, and documentation for reproducing the empirical results on Bank of England policy during 1870–1913."
