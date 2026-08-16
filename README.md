@@ -34,41 +34,15 @@ does not include private working files, reviewer notes, manuscript drafts, or
 pre-built results dumps. The submission manuscript and its publisher-specific
 archives are maintained separately.
 
-## Package layout (data deposit)
+## Package layout
 
 ```
-boe_bank_rate_replication/
-  README.md
-  requirements.txt
-  run_replication.py          # start here
-  config/
-    replication.yaml          # sample dates, lags, paths
-  data/
-    README.md
-    financial_panics_1870_1913.csv
-    financial_panics_1870_1913_differenced.csv
-    panel_variable_sources.csv
-    sources/                  # NBER, FRED, BoE, Millennium inputs
-  code/
-    README.md                 # module map and pipeline order
-    run_all.py
-    verify_panel.py
-    preprocessing/
-    analysis/                 # confirmatory MLR, VAR/VECM, diagnostics
-    extensions/               # bill-rate robustness, effect sizes
-    granger_causality_pipeline_refactored.py
-    rolling_window_analysis.py
-    create_composite_heatmap_all_pvalues.py
-    regenerate_heatmaps_pdf.py
-    time_series_analysis.py
-  outputs/                    # tables and diagnostics
-    diagnostics/
-    multivariate/
-    robustness/
-    extensions/
-    exploratory/
-    figures/
-  figures/                    # key PDFs/PNGs for the paper
+requirements.txt
+run_replication.py            # start here
+config/replication.yaml       # sample dates, lags, and paths
+data/                         # panels, provenance, and public source inputs
+code/                         # analysis and preprocessing pipeline
+figures/                      # generated-figure directory
 ```
 
 See `REPRODUCIBILITY.md` for the table- and figure-to-script map.
